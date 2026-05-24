@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
+
+@layer components {
+  .page-gradient {
+    @apply bg-background;
+    background-image: radial-gradient(
+      ellipse 80% 50% at 50% -20%,
+      rgba(56, 189, 248, 0.12),
+      transparent
+    );
+  }
+
+  .glass-card {
+    @apply rounded-xl border border-border bg-card shadow-lg;
+  }
+
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary;
+  }
+
+  .nav-link {
+    @apply text-sm text-muted-foreground px-3 py-1.5 rounded-md transition-colors hover:text-foreground;
+  }
+
+  .nav-link-active {
+    @apply text-foreground bg-accent;
+  }
+}

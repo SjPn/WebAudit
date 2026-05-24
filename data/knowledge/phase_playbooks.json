@@ -1,0 +1,67 @@
+{
+  "recon": {
+    "goal": "Собрать поверхность атаки до активных проверок.",
+    "why": "Понять технологии, хосты и entry points — иначе fuzz бьёт вслепую.",
+    "techniques": [
+      "httpx / fingerprint",
+      "crt.sh subdomains",
+      "robots.txt, sitemap",
+      "technology stack"
+    ]
+  },
+  "waf_detect": {
+    "goal": "Определить WAF/CDN и ограничения фильтрации.",
+    "why": "Объясняет ложные срабатывания и блокировки payload в fuzz.",
+    "techniques": ["whatwaf", "wafw00f", "анализ блокирующих ответов"]
+  },
+  "crawl": {
+    "goal": "Найти страницы, формы и параметры для fuzz.",
+    "why": "Fuzz без crawl тестирует только стартовый URL.",
+    "techniques": ["spider", "извлечение форм", "параметры из ссылок"]
+  },
+  "dir_discovery": {
+    "goal": "Обнаружить скрытые пути и админ-панели.",
+    "why": "Частые утечки: backup, .git, upload, api.",
+    "techniques": ["wordlist common_dirs", "ffuf/gobuster-style GET"]
+  },
+  "security": {
+    "goal": "Проверить заголовки, cookies, TLS, CORS, CSRF.",
+    "why": "Конфигурационные баги не требуют injection.",
+    "techniques": ["security headers", "CORS", "cookie flags", "policy checks"]
+  },
+  "active_exploit": {
+    "goal": "Проверить логин, spray, active SQLi с доказательством.",
+    "why": "Автоматизирует то, что на HTB делают после recon.",
+    "techniques": ["login spray", "username enum", "active SQLi probes"]
+  },
+  "secrets": {
+    "goal": "Найти .env, .git, backups, swagger, утечки в ответах.",
+    "why": "Быстрые критичные находки без fuzz.",
+    "techniques": ["sensitive_paths", "pattern scan в теле"]
+  },
+  "fuzz": {
+    "goal": "Проверить параметры на injection (SQLi, XSS, SSRF, LFI…).",
+    "why": "Основная фаза DAST — ищем отклонения от baseline.",
+    "techniques": [
+      "sqli_core затем полный sqli.txt",
+      "отражение/ошибки SQL",
+      "SSRF только без safe_mode",
+      "time-based при full scan"
+    ]
+  },
+  "verify": {
+    "goal": "Повторить подозрительные находки для подтверждения.",
+    "why": "Снижает false positive перед отчётом.",
+    "techniques": ["control request", "повтор payload", "сравнение с baseline"]
+  },
+  "browser": {
+    "goal": "DOM XSS и клиентская логика через браузер.",
+    "why": "Reflected/stored XSS часто видны только в DOM.",
+    "techniques": ["Playwright", "JS execution", "DOM sinks"]
+  },
+  "oob": {
+    "goal": "Blind SSRF/XSS через out-of-band коллаборатор.",
+    "why": "Слепые уязвимости не видны в теле ответа.",
+    "techniques": ["Interactsh/OAST URL в параметрах"]
+  }
+}

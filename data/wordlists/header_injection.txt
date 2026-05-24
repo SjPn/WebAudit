@@ -1,0 +1,18 @@
+test
+X-Injected: true
+test%0d%0aX-Injected: true
+!
+"
+%
+&
+'
+(
+)
+*
++
+,
+-
+.
+/
+:
+;

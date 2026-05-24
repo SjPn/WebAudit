@@ -1,0 +1,47 @@
+# WEBAUDIT-Red stack (Variant C) — run separately from main WEBAUDIT
+# Usage: docker compose -f docker-compose.red.yml up --build
+#
+# Optional: start main WEBAUDIT for webaudit_scan bridge:
+#   docker compose up -d backend
+
+services:
+  red-sandbox:
+    build:
+      context: ./red
+      dockerfile: Dockerfile.sandbox
+    container_name: webaudit-red-sandbox
+    hostname: red-sandbox
+    networks:
+      - red_net
+    # Isolated — no published ports
+
+  red-agent:
+    build:
+      context: ./red
+      dockerfile: Dockerfile.agent
+    container_name: webaudit-red-agent
+    ports:
+      - "8100:8100"
+    environment:
+      - RED_AI_PROVIDER=openai
+      - RED_OPENAI_API_KEY=${RED_OPENAI_API_KEY:-}
+      - RED_OPENAI_MODEL=gpt-4o-mini
+      - RED_WEBAUDIT_API_URL=http://host.docker.internal:8000
+      - RED_SANDBOX_CONTAINER=webaudit-red-sandbox
+      - RED_REQUIRE_AUTHORIZATION=true
+      - RED_AUTHORIZATION_FILE=/app/data/authorization.txt
+    volumes:
+      - ./data/red-audit:/app/data/red-audit
+      - ./data/red-engagements:/app/data/red-engagements
+      - ./red/authorization.txt.example:/app/data/authorization.txt:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - red-sandbox
+    networks:
+      - red_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  red_net:
+    driver: bridge

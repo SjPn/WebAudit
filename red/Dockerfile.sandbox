@@ -1,0 +1,21 @@
+# Kali-based tool sandbox for WEBAUDIT-Red (isolated execution only)
+FROM kalilinux/kali-rolling
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    nmap \
+    ffuf \
+    curl \
+    ca-certificates \
+  && apt-get clean \
+  && rm -rf /var/lib/apt/lists/*
+
+# Nuclei (optional — skip if install fails in air-gapped builds)
+RUN curl -fsSL https://api.github.com/repos/projectdiscovery/nuclei/releases/latest \
+    | grep browser_download_url | grep linux_amd64.zip | cut -d '"' -f 4 \
+    | xargs -I {} sh -c 'curl -fsSL {} -o /tmp/n.zip && unzip -q /tmp/n.zip -d /usr/local/bin nuclei && chmod +x /usr/local/bin/nuclei' \
+  || echo "nuclei install skipped"
+
+# Keep container alive for docker exec
+CMD ["sleep", "infinity"]

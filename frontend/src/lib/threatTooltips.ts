@@ -1,0 +1,23 @@
+/** Fallback tooltips when API is offline (mirrors backend `THREAT_TOOLTIPS`). */
+export const THREAT_TOOLTIPS: Record<string, string> = {
+  xss: "Внедрение скрипта в страницу: отражённый, хранимый или DOM-based XSS. Ищем выполнение payload в ответе или браузере.",
+  sqli: "Подмена SQL в параметрах и формах. Проверяем ошибки БД, boolean/time-based и доказуемые инъекции.",
+  ssti: "Внедрение в шаблонизатор (Jinja, Twig и т.д.). Часто даёт RCE на сервере.",
+  ssrf: "Заставляем сервер запросить внутренние URL, metadata, file://. Включая OOB при Red-скане.",
+  path_traversal: "Обход пути к файлам через ../ и кодировки — чтение чужих файлов на сервере.",
+  lfi: "Подключение локальных файлов (include/require) — утечка исходников и конфигов.",
+  open_redirect: "Перенаправление на внешний домен через параметр redirect/next — фишинг и обход фильтров.",
+  command_injection: "Выполнение shell-команд через уязвимый параметр (ping, exec, system).",
+  header_injection: "CRLF в заголовках — подмена Location, Set-Cookie, разделение ответа.",
+  prototype_pollution: "Изменение Object.prototype в JSON/merge — обход логики, XSS, DoS.",
+  xxe: "Внешние сущности в XML — чтение файлов, SSRF, иногда RCE.",
+  nosql_injection: "Операторы MongoDB ($gt, $ne) в JSON/API — обход авторизации и утечка данных.",
+  insecure_deserialization: "Небезопасная десериализация (Java, PHP, Python pickle) — RCE, экспертный режим.",
+  http_smuggling: "Расхождение front/back при Content-Length и chunked — обход WAF, cache poisoning.",
+  csrf: "Запрос от имени жертвы без CSRF-токена — смена пароля, перевод, действия в аккаунте.",
+  idor: "Доступ к чужим объектам по подмене ID (BOLA). С двумя ролями — cross-role сравнение.",
+  cors: "Слишком широкий Access-Control-Allow-Origin — кража данных с другого сайта.",
+  jwt: "Слабый секрет, alg=none, подмена claims — обход API-авторизации.",
+  graphql_abuse: "Introspection, batching, глубокие запросы — DoS и утечка схемы/данных.",
+  auth_bypass: "Вертикальный обход: доступ к /admin и привилегированным путям без роли admin.",
+};

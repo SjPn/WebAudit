@@ -1,0 +1,89 @@
+"""JavaScript file analyzer for endpoints, tokens, and secrets."""
+
+import re
+from dataclasses import dataclass, field
+from urllib.parse import urljoin
+
+from app.payloads.patterns import SecretPatterns
+from app.scanners.http_client import ScopedHttpClient
+
+ENDPOINT_PATTERNS = [
+    re.compile(r'["\']((?:https?://[^"\']+|/[a-zA-Z0-9_./\-{}?&=]+))["\']'),
+    re.compile(r'fetch\s*\(\s*["\']([^"\']+)["\']'),
+    re.compile(r'axios\.[a-z]+\s*\(\s*["\']([^"\']+)["\']'),
+    re.compile(r'\.(?:get|post|put|delete|patch)\s*\(\s*["\']([^"\']+)["\']'),
+    re.compile(r'url:\s*["\']([^"\']+)["\']'),
+    re.compile(r'endpoint:\s*["\']([^"\']+)["\']'),
+]
+SOURCEMAP_PATTERN = re.compile(r"//[#@]\s*sourceMappingURL=(\S+)")
+COMMENT_SECRET = re.compile(
+    r"(?://|/\*).*?(?:password|secret|api[_-]?key|token|credential).*?(?:\*/|$)",
+    re.I | re.M,
+)
+
+
+@dataclass
+class JSAnalysisResult:
+    file_url: str
+    endpoints: list[str] = field(default_factory=list)
+    secrets: list[dict] = field(default_factory=list)
+    source_maps: list[str] = field(default_factory=list)
+    sensitive_comments: list[str] = field(default_factory=list)
+
+
+class JavaScriptAnalyzer:
+    def __init__(self, http: ScopedHttpClient, base_url: str) -> None:
+        self.http = http
+        self.base_url = base_url.rstrip("/")
+
+    async def analyze_url(self, js_url: str) -> JSAnalysisResult:
+        result = JSAnalysisResult(file_url=js_url)
+        try:
+            resp = await self.http.get(js_url)
+            if resp.status_code != 200:
+                return result
+            content = resp.text
+        except Exception:
+            return result
+
+        return self._analyze_content(content, js_url)
+
+    def _analyze_content(self, content: str, source_url: str) -> JSAnalysisResult:
+        result = JSAnalysisResult(file_url=source_url)
+
+        for pattern in ENDPOINT_PATTERNS:
+            for match in pattern.finditer(content):
+                ep = match.group(1)
+                if ep.startswith("/") or ep.startswith("http"):
+                    full = urljoin(self.base_url, ep) if ep.startswith("/") else ep
+                    if full not in result.endpoints:
+                        result.endpoints.append(full)
+
+        result.secrets = SecretPatterns.scan_content(content)
+
+        for sm in SOURCEMAP_PATTERN.finditer(content):
+            map_url = urljoin(source_url, sm.group(1))
+            result.source_maps.append(map_url)
+
+        for comment in COMMENT_SECRET.finditer(content):
+            result.sensitive_comments.append(comment.group()[:200])
+
+        return result
+
+    async def analyze_from_html(self, html: str, page_url: str) -> list[JSAnalysisResult]:
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html, "lxml")
+        results: list[JSAnalysisResult] = []
+
+        for script in soup.find_all("script", src=True):
+            js_url = urljoin(page_url, script["src"])
+            results.append(await self.analyze_url(js_url))
+
+        for script in soup.find_all("script", src=False):
+            if script.string:
+                inline_result = self._analyze_content(script.string, page_url)
+                inline_result.file_url = f"{page_url}#inline"
+                results.append(inline_result)
+
+        return results

@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.db
+.pytest_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+.next/
+out/
+
+# Data (scan artifacts — may contain targets, cookies, tokens)
+data/screenshots/
+data/reports/
+data/har/
+backend/data/screenshots/
+backend/data/reports/
+backend/data/har/
+backend/data/red-audit/
+backend/data/red-engagements/
+**/screenshots/**/*.png
+**/*.har
+!data/wordlists/*.example.txt
+
+# Env & secrets (never commit)
+.env
+.env.local
+.env.*.local
+frontend/.env.local
+red/.env
+!.env.example
+!**/.env.example
+
+# Operator credential lists (SecLists / local copies — not for public repo)
+data/wordlists/user.txt
+data/wordlists/passwords.txt
+
+# Local DB & caches
+backend/webaudit.db
+webaudit.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+http://127.0.0.1/
+http://127.0.0.1:80/
+http://127.0.0.1:8080/
+http://[::1]/
+http://localhost/
+http://169.254.169.254/
+http://0.0.0.0/
+file:///etc/passwd
+ftp://127.0.0.1/
+internal.app.local
+internal_local.py
+<!ENTITY xxe SYSTEM "http://localhost/email.dtd">
+<!ENTITY xxe SYSTEM "file:///etc/passwd">
+!http://127.0.0.1:443/
+!http://127.0.0.1:8443/
+!http://169.254.169.254/latest/meta-data/
+!http://metadata.google.internal/computeMetadata/v1/
+!http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token
+!http://localtest.me/
+!dict://127.0.0.1:11211/
+!gopher://127.0.0.1:6379/_INFO

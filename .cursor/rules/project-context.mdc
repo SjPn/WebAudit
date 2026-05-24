@@ -1,0 +1,24 @@
+---
+description: WEBAUDIT project context — read before coding
+alwaysApply: true
+---
+
+# WEBAUDIT context
+
+Before non-trivial work, read:
+- `docs/PROJECT_STATE.md` — current features, env, known issues (canonical state)
+- `AGENTS.md` — agent rules and ports
+
+Stack: FastAPI (`backend/`), Next.js (`frontend/`), SQLite dev DB. Red at `/api/v1/red`, UI `/red`.
+
+**Operator AI:** `OLLAMA_MODEL` + `OLLAMA_RAG_MODEL` = `qwen3-coder:30b`, `OLLAMA_MAX_FINDINGS=3`. Health: `GET /api/v1/ai/health`. Qwen3: `think: false` in `providers.py`.
+
+**Vault knowledge:** `E:\Other\PenTest\Vault`. Sync: `backend/scripts/sync_all_knowledge.ps1` (wordlists → SecLists → clean → checklist → playbooks → RAG). Index: `data/knowledge/rag_index.json`.
+
+**RAG / UI:** Live `vault_playbook` + Explain; finding `manual-followup`; vuln/report agents use RAG. Docs: `docs/VAULT_INTEGRATION.md`.
+
+**Wordlists:** `data/wordlists/`, `sqli_core.txt` first in fuzz, `MAX_FUZZ_PAYLOADS_PER_PARAM=160`. Credentials: `user.txt` / `passwords.txt`.
+
+**Do not** commit unless user asks. **Do not** commit `.env`.
+
+After significant changes, update `docs/PROJECT_STATE.md` (date + relevant sections).
