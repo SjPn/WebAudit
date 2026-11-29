@@ -90,16 +90,20 @@ app = FastAPI(
 )
 
 _cors_kwargs: dict = {
-    "allow_credentials": True,
     "allow_methods": ["*"],
     "allow_headers": ["*"],
 }
+_origins = [o for o in (settings.cors_origins or []) if o]
+# Starlette forbids allow_origins=["*"] together with allow_credentials=True.
+if not _origins or _origins == ["*"]:
+    _cors_kwargs["allow_origins"] = ["*"]
+    _cors_kwargs["allow_credentials"] = False
+else:
+    _cors_kwargs["allow_origins"] = _origins
+    _cors_kwargs["allow_credentials"] = True
 if settings.cors_allow_localhost_regex:
     # Any port on localhost / 127.0.0.1 (e.g. 5173 when 3000 is reserved by Hyper-V)
-    _cors_kwargs["allow_origins"] = settings.cors_origins
     _cors_kwargs["allow_origin_regex"] = r"https?://(localhost|127\.0\.0\.1)(:\d+)?"
-else:
-    _cors_kwargs["allow_origins"] = settings.cors_origins
 
 app.add_middleware(CORSMiddleware, **_cors_kwargs)
 

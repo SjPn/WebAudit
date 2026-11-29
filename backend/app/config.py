@@ -147,13 +147,24 @@ class Settings(BaseSettings):
     @classmethod
     def parse_cors_origins(cls, v: Any) -> list[str]:
         if isinstance(v, list):
-            return v
+            return [str(x).strip() for x in v if str(x).strip()]
         if isinstance(v, str):
-            raw = v.strip()
+            raw = v.strip().strip("'").strip('"')
+            if not raw:
+                return ["*"]
             if raw.startswith("["):
-                return json.loads(raw)
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    # Coolify / shell often mangles JSON — fall back to *
+                    return ["*"]
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()] or ["*"]
+                return [str(parsed).strip()]
+            if raw == "*":
+                return ["*"]
             return [o.strip() for o in raw.split(",") if o.strip()]
-        return v
+        return ["*"]
     max_fuzz_payloads_per_param: int = 160
     max_fuzz_payloads_balanced: int = Field(
         default=40,
