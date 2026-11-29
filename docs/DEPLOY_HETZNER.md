@@ -4,6 +4,40 @@
 
 ---
 
+## Coolify (рекомендуется на Hetzner)
+
+Монорепо = **Docker Compose**, не Nixpacks и не «один Port 3000».
+
+### В Coolify UI
+
+1. **Projects** → ваш проект → **+ New** → **Docker Compose** (не Application/Nixpacks).
+2. Source: `https://github.com/SjPn/WebAudit`, branch `main`.
+3. Compose file: **`docker-compose.coolify.yml`**.
+4. Domains: повесьте FQDN на сервис **`frontend`** (публичный UI). `backend` наружу не публикуйте — UI проксирует `/api` внутрь.
+5. Environment (обязательно):
+
+```env
+SECRET_KEY=<openssl rand -hex 32>
+POSTGRES_PASSWORD=<длинный пароль>
+AI_PROVIDER=none
+CORS_ORIGINS=["https://ВАШ_ДОМЕН"]
+```
+
+6. Deploy. Health: UI открывается, `https://ВАШ_ДОМЕН/api/v1/health` → `healthy`.
+
+### Чего не делать на экране Nixpacks
+
+- Build Pack **Nixpacks** + Port **3000** — сломает сборку (два приложения: FastAPI + Next).
+- Base Directory `/` с Nixpacks тоже не подходит.
+
+### После деплоя
+
+- UI **без логина** — ограничьте доступ (Coolify Basic Auth / Cloudflare Access / VPN).
+- Ollama / Kali sandbox на Coolify по умолчанию **выкл.** (`AI_PROVIDER=none`, `INFRA_SANDBOX_ENABLED=false`).
+- Wordlists уже в образе/`data`; RAG опционально позже.
+
+---
+
 ## Архитектура (минимум)
 
 ```

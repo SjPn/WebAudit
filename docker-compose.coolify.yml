@@ -1,0 +1,92 @@
+# Coolify → New Resource → Docker Compose → this file
+# Public FQDN on service `frontend`. Backend stays internal.
+# Set SECRET_KEY + POSTGRES_PASSWORD in Coolify Environment.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DEBUG: "false"
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in Coolify}
+      DATABASE_URL: postgresql+asyncpg://webaudit:${POSTGRES_PASSWORD:-webaudit}@db:5432/webaudit
+      REDIS_URL: redis://redis:6379/0
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
+      OLLAMA_RAG_MODEL: ${OLLAMA_RAG_MODEL:-qwen2.5-coder:7b}
+      OLLAMA_MAX_FINDINGS: ${OLLAMA_MAX_FINDINGS:-3}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["*"]}
+      CORS_ALLOW_LOCALHOST_REGEX: "false"
+      WORDLISTS_DIR: /app/data/wordlists
+      CREDENTIAL_USERNAMES_PATH: /app/data/wordlists/user.txt
+      CREDENTIAL_PASSWORDS_PATH: /app/data/wordlists/passwords.txt
+      REPORTS_DIR: /app/data/reports
+      HAR_DIR: /app/data/har
+      SCREENSHOTS_DIR: /app/data/screenshots
+      RAG_ENABLED: ${RAG_ENABLED:-false}
+      INFRA_SANDBOX_ENABLED: "false"
+      MAX_CONCURRENT_SCANS: ${MAX_CONCURRENT_SCANS:-2}
+    volumes:
+      - webaudit-data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: relative
+        BACKEND_INTERNAL_URL: http://backend:8000
+    environment:
+      NEXT_PUBLIC_API_URL: relative
+      BACKEND_INTERNAL_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000 >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: webaudit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-webaudit}
+      POSTGRES_DB: webaudit
+    volumes:
+      - webaudit-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webaudit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  webaudit-data:
+  webaudit-pg:

@@ -1,6 +1,6 @@
 # WEBAUDIT — Project State Snapshot
 
-> **Last updated:** 2026-11-27 (Finding plan: «Как сейчас» + vulnerable snippet; FP/FN 2/2 PASS)
+> **Last updated:** 2026-11-29 (Coolify: docker-compose.coolify.yml + relative /api; GitHub push)
 > **Purpose:** Canonical snapshot for developers and AI agents. Read this before large changes.
 
 ## Repository

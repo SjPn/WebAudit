@@ -1,7 +1,17 @@
-/** Прямой URL API (как раньше). CORS на бэкенде разрешает localhost/127.0.0.1:* */
-export const API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
-).replace(/\/$/, "");
+/**
+ * Browser API base.
+ * - unset / localhost → http://127.0.0.1:8000 (dev)
+ * - NEXT_PUBLIC_API_URL=relative or empty string → same-origin `/api/...` (Coolify / reverse proxy)
+ * - otherwise absolute API URL
+ */
+function resolveApiBase(): string {
+  const raw = process.env.NEXT_PUBLIC_API_URL;
+  if (raw === "relative" || raw === "/") return "";
+  if (raw === "") return "";
+  return (raw || "http://127.0.0.1:8000").replace(/\/$/, "");
+}
+
+export const API_BASE = resolveApiBase();
 
 export function apiBase(): string {
   return API_BASE;
