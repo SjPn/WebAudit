@@ -15,6 +15,31 @@ import { Filter } from "lucide-react";
 import { PlaybookHints } from "@/components/scan/PlaybookHints";
 import type { ScanOptions } from "@/lib/api";
 
+const ATTACK_TYPE_FILTERS = [
+  { id: "stored", label: "stored", match: /stored|blind_xss_form|xss_s/i },
+  { id: "dom", label: "dom", match: /dom.?xss|client_sink/i },
+  { id: "idor", label: "idor", match: /idor|bola|authz|vertical/i },
+  { id: "race", label: "race", match: /race|toctou|playbook/i },
+  { id: "login", label: "login", match: /login_|credential|lockout|auth-bypass/i },
+  { id: "sqli", label: "sqli", match: /sqli|second_order/i },
+] as const;
+
+function eventAttackBlob(ev: ScanEvent): string {
+  const d = (ev.detail || {}) as Record<string, unknown>;
+  const result = (d.result || {}) as Record<string, unknown>;
+  const evidence = (d.evidence || result.evidence || {}) as Record<string, unknown>;
+  return [
+    evidence.attack_type,
+    d.attack_type,
+    result.attack_type,
+    ev.message,
+    d.module,
+    d.step,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 interface Props {
   events: ScanEvent[];
   initialModule?: string | null;
@@ -24,6 +49,7 @@ interface Props {
 
 export function ScanActivityPanel({ events, initialModule, initialEventId, playbooks }: Props) {
   const [moduleFilter, setModuleFilter] = useState<string | null>(initialModule ?? null);
+  const [attackFilter, setAttackFilter] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialModule) setModuleFilter(initialModule);
@@ -48,9 +74,18 @@ export function ScanActivityPanel({ events, initialModule, initialEventId, playb
   );
 
   const filtered = useMemo(() => {
-    if (!moduleFilter) return events;
-    return events.filter((e) => getEventModule(e) === moduleFilter);
-  }, [events, moduleFilter]);
+    let list = events;
+    if (moduleFilter) {
+      list = list.filter((e) => getEventModule(e) === moduleFilter);
+    }
+    if (attackFilter) {
+      const rule = ATTACK_TYPE_FILTERS.find((x) => x.id === attackFilter);
+      if (rule) {
+        list = list.filter((e) => rule.match.test(eventAttackBlob(e)));
+      }
+    }
+    return list;
+  }, [events, moduleFilter, attackFilter]);
 
   const stats = useMemo(() => {
     let vuln = 0;
@@ -100,6 +135,33 @@ export function ScanActivityPanel({ events, initialModule, initialEventId, playb
         >
           Все модули
         </button>
+        <span className="text-muted-foreground mx-1">|</span>
+        <span className="text-xs uppercase tracking-wide">attack_type</span>
+        <button
+          type="button"
+          className={cn(
+            "px-2 py-1 rounded-md border text-xs",
+            !attackFilter ? "border-primary text-primary bg-primary/5" : "border-border"
+          )}
+          onClick={() => setAttackFilter(null)}
+        >
+          все
+        </button>
+        {ATTACK_TYPE_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={cn(
+              "px-2 py-1 rounded-md border text-xs",
+              attackFilter === f.id
+                ? "border-primary text-primary bg-primary/5"
+                : "border-border"
+            )}
+            onClick={() => setAttackFilter(attackFilter === f.id ? null : f.id)}
+          >
+            {f.label}
+          </button>
+        ))}
       </div>
 
       {/* Журнал событий — на всю ширину */}
@@ -155,6 +217,7 @@ export function ScanActivityPanel({ events, initialModule, initialEventId, playb
         <div className="w-full border border-primary/40 rounded-lg p-5 bg-muted/10 min-h-[200px]">
           <ScanEventDetailContent
             event={selected}
+            allEvents={events}
             onEventUpdate={(ev) => setSelected(ev)}
           />
         </div>

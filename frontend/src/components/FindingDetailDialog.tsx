@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, type Finding } from "@/lib/api";
-import { getVulnReferences, type VulnLink } from "@/lib/vulnReferences";
+import { getVulnReferences, primaryReferenceLinks } from "@/lib/vulnReferences";
 import {
   Dialog,
   DialogContent,
@@ -10,66 +10,178 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { ExternalLink } from "lucide-react";
+import { type FindingGuidance } from "@/components/findings/FindingGuidanceSection";
+import { type ManualConcreteStep } from "@/components/findings/FindingManualFollowupSection";
+import type { ResponseDiff } from "@/components/findings/FindingResponseDiffTable";
+import { FindingTriageBar } from "@/components/findings/FindingTriageBar";
+import { TriageBadge } from "@/components/findings/TriageBadge";
+import { FindingSocSection } from "@/components/findings/FindingSocSection";
+import { FindingExportMenu } from "@/components/findings/FindingExportMenu";
+import { type FindingRemediation } from "@/components/findings/FindingRemediationSection";
+import {
+  FindingDuplicateGroupBanner,
+  type FindingDuplicateGroup,
+} from "@/components/findings/FindingDuplicateGroupBanner";
+import { FindingConfidenceBadge } from "@/components/findings/FindingConfidenceBadge";
+import { FindingActionPlan } from "@/components/findings/FindingActionPlan";
+import { cleanFindingTitle } from "@/lib/findingDisplay";
+import { FindingDetailsCollapsible } from "@/components/findings/FindingDetailsCollapsible";
+import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
+import { useUiMode } from "@/lib/uiMode";
+import { Button } from "@/components/ui/button";
+import {
+  categoryLabelRu,
+  categoryMeaningRu,
+  categoryTestRu,
+  severityHintRu,
+  severityLabelRu,
+} from "@/lib/vulnExplain";
+
+function OwnerRemediationHint({ findingId }: { findingId: string }) {
+  const [tip, setTip] = useState<{ title_ru: string; why_ru: string; steps_ru: string[] } | null>(
+    null
+  );
+  useEffect(() => {
+    api.getOwnerRemediation(findingId).then(setTip).catch(() => setTip(null));
+  }, [findingId]);
+  if (!tip) return null;
+  return (
+    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm space-y-1">
+      <p className="text-xs uppercase tracking-wide text-emerald-800/80">Что сделать</p>
+      <p className="font-medium">{tip.title_ru}</p>
+      <p className="text-xs text-muted-foreground">{tip.why_ru}</p>
+      <ul className="text-xs list-disc pl-4 space-y-0.5">
+        {tip.steps_ru.slice(0, 4).map((s, i) => (
+          <li key={i}>{s}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const SEV_STYLES: Record<string, string> = {
-  critical: "bg-red-500/20 text-red-400 border-red-500/50",
-  high: "bg-orange-500/20 text-orange-400 border-orange-500/50",
-  medium: "bg-yellow-500/20 text-yellow-400 border-yellow-500/50",
-  low: "bg-green-500/20 text-green-400 border-green-500/50",
-  info: "bg-slate-500/20 text-slate-400 border-slate-500/50",
+  critical: "sev-critical",
+  high: "sev-high",
+  medium: "sev-medium",
+  low: "sev-low",
+  info: "sev-info",
 };
 
 interface Props {
   finding: Finding | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onFindingUpdated?: (f: Finding) => void;
 }
 
-function LinkList({ title, links }: { title: string; links: VulnLink[] }) {
-  if (links.length === 0) return null;
-  return (
-    <section>
-      <p className="font-medium mb-2">{title}</p>
-      <ul className="space-y-1.5">
-        {links.map((link) => (
-          <li key={link.href}>
-            <a
-              href={link.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-primary hover:underline text-xs break-all"
-            >
-              <ExternalLink className="h-3 w-3 shrink-0" />
-              {link.label}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-export function FindingDetailDialog({ finding, open, onOpenChange }: Props) {
+export function FindingDetailDialog({ finding, open, onOpenChange, onFindingUpdated }: Props) {
+  const { isOwner, isSpecialist } = useUiMode();
+  const [showSoc, setShowSoc] = useState(false);
+  const [retestBusy, setRetestBusy] = useState(false);
+  const [duplicateGroup, setDuplicateGroup] = useState<FindingDuplicateGroup | null>(null);
+  const [localFinding, setLocalFinding] = useState<Finding | null>(finding);
+  const activeFinding = localFinding ?? finding;
   const refs = useMemo(
-    () => (finding ? getVulnReferences(finding) : null),
-    [finding]
+    () => (activeFinding ? getVulnReferences(activeFinding) : null),
+    [activeFinding]
   );
+  const docLinks = useMemo(
+    () => (activeFinding ? primaryReferenceLinks(activeFinding) : []),
+    [activeFinding]
+  );
+  const [remediation, setRemediation] = useState<FindingRemediation | null>(null);
   const [followup, setFollowup] = useState<{
     sections: { title: string; items: string[] }[];
     summary: string;
+    context_note?: string | null;
+    confidence?: { level: string; reason: string } | null;
+    response_diff?: Record<string, unknown> | null;
+    http_link?: { scan_id: string; transaction_id: string; label: string } | null;
+    poc_markdown?: string | null;
+    burp_request?: string | null;
+    concrete_steps?: ManualConcreteStep[];
+    methodology_summary?: string | null;
+    infra_hints?: { id: string; title: string; commands: string[] }[];
+    guidance?: FindingGuidance;
+    remediation?: FindingRemediation;
   } | null>(null);
 
+  const guidance = useMemo((): FindingGuidance | null => {
+    const fromEvidence = activeFinding?.evidence?.guidance;
+    if (fromEvidence && typeof fromEvidence === "object") {
+      return fromEvidence as FindingGuidance;
+    }
+    return followup?.guidance ?? null;
+  }, [activeFinding, followup]);
+
   useEffect(() => {
-    if (!finding || !open) {
-      setFollowup(null);
+    setLocalFinding(finding);
+    setShowSoc(false);
+  }, [finding, open]);
+
+  useEffect(() => {
+    if (!activeFinding || !open) {
+      if (!open) setDuplicateGroup(null);
       return;
     }
     let cancelled = false;
     api
-      .getFindingManualFollowup(finding.id)
+      .getFindingDuplicateGroup(activeFinding.id)
       .then((data) => {
-        if (!cancelled) setFollowup({ sections: data.sections, summary: data.summary });
+        if (!cancelled) setDuplicateGroup(data);
+      })
+      .catch(() => {
+        if (!cancelled) setDuplicateGroup(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFinding, open]);
+
+  useEffect(() => {
+    if (!activeFinding || !open) {
+      if (!open) setRemediation(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getFindingRemediation(activeFinding.id)
+      .then((data) => {
+        if (!cancelled) setRemediation(data);
+      })
+      .catch(() => {
+        if (!cancelled) setRemediation(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFinding, open]);
+
+  useEffect(() => {
+    if (!activeFinding || !open || isOwner) {
+      if (!open) setFollowup(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getFindingManualFollowup(activeFinding.id, "pentest")
+      .then((data) => {
+        if (!cancelled)
+          setFollowup({
+            sections: data.sections,
+            summary: data.summary,
+            context_note: data.context_note,
+            confidence: data.confidence,
+            response_diff: data.response_diff,
+            http_link: data.http_link,
+            poc_markdown: data.poc_markdown,
+            burp_request: data.burp_request,
+            concrete_steps: data.concrete_steps,
+            methodology_summary: data.methodology_summary,
+            infra_hints: data.infra_hints,
+            guidance: data.guidance as FindingGuidance | undefined,
+            remediation: data.remediation as FindingRemediation | undefined,
+          });
       })
       .catch(() => {
         if (!cancelled) setFollowup(null);
@@ -77,123 +189,180 @@ export function FindingDetailDialog({ finding, open, onOpenChange }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [finding, open]);
+  }, [activeFinding, open, isOwner]);
+
+  function handleFindingUpdated(f: Finding) {
+    setLocalFinding(f);
+    onFindingUpdated?.(f);
+  }
+
+  async function handleRetestFinding() {
+    if (!activeFinding || retestBusy) return;
+    setRetestBusy(true);
+    try {
+      const scan = await api.retestFinding(activeFinding.id);
+      window.location.href = `/scans/${scan.id}`;
+    } catch {
+      setRetestBusy(false);
+    }
+  }
+
+  const activeRemediation = remediation ?? followup?.remediation;
+  const extraVerify = useMemo(() => {
+    const cmds: string[] = [];
+    if (followup?.burp_request?.trim()) cmds.push(followup.burp_request.trim());
+    return cmds.length ? cmds : undefined;
+  }, [followup?.burp_request]);
+
+  const proofText =
+    (typeof activeFinding?.evidence?.proof_of_exploit === "string"
+      ? activeFinding.evidence.proof_of_exploit
+      : null) ||
+    (typeof activeFinding?.evidence?.proof_excerpt === "string"
+      ? activeFinding.evidence.proof_excerpt
+      : null) ||
+    (typeof activeFinding?.evidence?.proof === "string" ? activeFinding.evidence.proof : null);
+
+  const attempts = Array.isArray(activeFinding?.evidence?.attempts)
+    ? activeFinding.evidence.attempts
+    : undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        {finding && refs ? (
+      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
+        {activeFinding && refs ? (
           <>
             <DialogHeader>
-              <DialogTitle className="text-left pr-8">{finding.title}</DialogTitle>
+              <DialogTitle className="text-left pr-8">
+                {cleanFindingTitle(activeFinding.title)}
+              </DialogTitle>
             </DialogHeader>
             <section className="space-y-4 text-sm">
               <div className="flex flex-wrap gap-2 items-center">
                 <span
                   className={cn(
-                    "px-2 py-0.5 rounded border text-xs uppercase",
-                    SEV_STYLES[finding.severity]
+                    "px-2 py-0.5 rounded border text-xs",
+                    SEV_STYLES[activeFinding.severity]
                   )}
+                  title={severityHintRu(activeFinding.severity) ?? undefined}
                 >
-                  {finding.severity}
+                  {severityLabelRu(activeFinding.severity)}
                 </span>
-                <span className="text-muted-foreground">{finding.category}</span>
-                {finding.evidence?.mitre_attack ? (
-                  <span className="text-xs px-2 py-0.5 rounded border border-border text-muted-foreground">
-                    MITRE {String(finding.evidence.mitre_attack)}
-                  </span>
-                ) : null}
-                {finding.evidence?.owasp_wstg ? (
-                  <span className="text-xs px-2 py-0.5 rounded border border-border text-muted-foreground">
-                    {String(finding.evidence.owasp_wstg)}
-                  </span>
-                ) : null}
-                {finding.cvss_score != null ? (
-                  <span className="text-muted-foreground">
-                    CVSS {finding.cvss_score.toFixed(1)}
-                  </span>
+                <span className="text-muted-foreground text-xs sm:text-sm">
+                  {categoryLabelRu(activeFinding.category)}
+                </span>
+                {isSpecialist ? (
+                  <TriageBadge status={activeFinding.triage_status || "open"} />
                 ) : null}
               </div>
 
-              <p>{finding.description}</p>
+              {(categoryMeaningRu(activeFinding.category) ||
+                severityHintRu(activeFinding.severity)) && (
+                <div className="rounded-lg border border-teal-200 bg-teal-50/80 p-3 space-y-1.5">
+                  <p className="text-xs uppercase tracking-wide text-teal-800/80">Что это значит</p>
+                  {categoryMeaningRu(activeFinding.category) ? (
+                    <p className="text-sm leading-relaxed">
+                      {categoryMeaningRu(activeFinding.category)}
+                    </p>
+                  ) : null}
+                  {severityHintRu(activeFinding.severity) ? (
+                    <p className="text-xs text-muted-foreground">
+                      Критичность: {severityHintRu(activeFinding.severity)}
+                    </p>
+                  ) : null}
+                  {categoryTestRu(activeFinding.category) ? (
+                    <p className="text-xs text-muted-foreground border-t border-border/40 pt-1.5">
+                      Как проверяли: {categoryTestRu(activeFinding.category)}
+                    </p>
+                  ) : null}
+                </div>
+              )}
 
-              {typeof finding.evidence?.proof === "string" && finding.evidence.proof ? (
-                <section className="rounded-lg border border-green-500/40 bg-green-500/10 p-3">
-                  <p className="font-medium text-green-300 mb-1">Доказательство (реальная попытка)</p>
-                  <p className="text-sm">{String(finding.evidence.proof)}</p>
-                </section>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {activeFinding.description}
+              </p>
+
+              {proofText ? (
+                <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-1">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    Доказательство
+                  </p>
+                  <p className="font-mono text-xs break-all">{proofText}</p>
+                </div>
               ) : null}
 
-              {Array.isArray(finding.evidence?.attempts) &&
-              finding.evidence.attempts.length > 0 ? (
-                <section>
-                  <p className="font-medium mb-1">Журнал попыток</p>
-                  <pre className="bg-muted p-3 rounded text-xs overflow-x-auto max-h-32">
-                    {JSON.stringify(finding.evidence.attempts, null, 2)}
-                  </pre>
-                </section>
-              ) : null}
+              <OwnerRemediationHint findingId={activeFinding.id} />
 
-              <LinkList title="Описание уязвимости" links={refs.docs} />
-              <LinkList title="Готовые POC / cheat sheets" links={refs.poc} />
-              <LinkList title="Эксплойты и PoC на GitHub" links={refs.exploits} />
+              {isOwner ? (
+                <CollapsibleSection title="Технические детали" description="Для разработчика" badge="optional">
+                  <FindingDetailsCollapsible
+                    evidence={(activeFinding.evidence as Record<string, unknown>) ?? null}
+                    docLinks={docLinks}
+                    responseDiff={null}
+                    concreteSteps={undefined}
+                    methodologySections={undefined}
+                    methodologySummary={null}
+                    aiAnalysis={activeFinding.ai_analysis}
+                    infraHints={undefined}
+                    proof={proofText}
+                    attempts={attempts}
+                  />
+                </CollapsibleSection>
+              ) : (
+                <>
+                  {isSpecialist ? (
+                    <>
+                      <FindingTriageBar finding={activeFinding} onUpdated={handleFindingUpdated} />
+                      <FindingExportMenu
+                        findingId={activeFinding.id}
+                        scanId={activeFinding.scan_id}
+                      />
+                    </>
+                  ) : null}
 
-              {refs.curlPoc ? (
-                <section>
-                  <p className="font-medium mb-1">POC (curl)</p>
-                  <pre className="bg-muted p-3 rounded text-xs overflow-x-auto font-mono">
-                    {refs.curlPoc}
-                  </pre>
-                </section>
-              ) : null}
+                  {duplicateGroup ? <FindingDuplicateGroupBanner group={duplicateGroup} /> : null}
+                  {followup?.confidence ? (
+                    <FindingConfidenceBadge confidence={followup.confidence} />
+                  ) : null}
 
-              {finding.reproduction_steps.length > 0 ? (
-                <section>
-                  <p className="font-medium mb-1">Reproduction steps</p>
-                  <ol className="list-decimal ml-4 space-y-1">
-                    {finding.reproduction_steps.map((s, i) => (
-                      <li key={i} className="font-mono text-xs break-all">
-                        {s}
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              ) : null}
+                  <FindingActionPlan
+                    finding={activeFinding}
+                    guidance={guidance}
+                    remediation={activeRemediation}
+                    curlPoc={refs.curlPoc}
+                    concreteSteps={followup?.concrete_steps}
+                    extraVerifyCommands={extraVerify}
+                    onRetest={handleRetestFinding}
+                    retestBusy={retestBusy}
+                  />
 
-              {finding.evidence && Object.keys(finding.evidence).length > 0 ? (
-                <section>
-                  <p className="font-medium mb-1">Evidence</p>
-                  <pre className="bg-muted p-3 rounded text-xs overflow-x-auto max-h-40">
-                    {JSON.stringify(finding.evidence, null, 2)}
-                  </pre>
-                </section>
-              ) : null}
+                  <FindingDetailsCollapsible
+                    evidence={(activeFinding.evidence as Record<string, unknown>) ?? null}
+                    docLinks={docLinks}
+                    responseDiff={followup?.response_diff as ResponseDiff | null}
+                    concreteSteps={followup?.concrete_steps}
+                    methodologySections={followup?.sections}
+                    methodologySummary={followup?.methodology_summary}
+                    aiAnalysis={activeFinding.ai_analysis}
+                    infraHints={followup?.infra_hints}
+                    proof={proofText}
+                    attempts={attempts}
+                  />
 
-              {finding.ai_analysis ? (
-                <section>
-                  <p className="font-medium mb-1">AI analysis</p>
-                  <pre className="bg-muted p-3 rounded text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {finding.ai_analysis}
-                  </pre>
-                </section>
-              ) : null}
-
-              {followup && followup.sections.length > 0 ? (
-                <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
-                  <p className="font-medium text-amber-200 mb-1">Ручная проверка (checklist)</p>
-                  <p className="text-xs text-muted-foreground mb-2">{followup.summary}</p>
-                  {followup.sections.map((sec) => (
-                    <div key={sec.title} className="mb-2">
-                      <p className="text-xs font-semibold text-foreground/80">{sec.title}</p>
-                      <ul className="list-disc ml-4 text-xs space-y-0.5">
-                        {sec.items.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </section>
-              ) : null}
+                  <div className="pt-2 border-t border-border/60">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-xs"
+                      onClick={() => setShowSoc((v) => !v)}
+                    >
+                      {showSoc ? "Скрыть SOC" : "Показать SOC-блок"}
+                    </Button>
+                    {showSoc ? <FindingSocSection findingId={activeFinding.id} /> : null}
+                  </div>
+                </>
+              )}
             </section>
           </>
         ) : null}

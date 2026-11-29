@@ -7,13 +7,16 @@ const MAP: Record<string, "success" | "warning" | "default" | "secondary" | "cri
   paused: "warning",
   stopped: "warning",
   error: "critical",
+  stale: "warning",
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const variant = MAP[status.toLowerCase()] ?? "secondary";
+  const key = status.toLowerCase();
+  const variant = MAP[key] ?? "secondary";
+  const label = key === "stale" ? "завис" : status;
   return (
     <Badge variant={variant} className="capitalize">
-      {status}
+      {label}
     </Badge>
   );
 }

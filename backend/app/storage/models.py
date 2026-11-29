@@ -51,6 +51,11 @@ class Target(Base):
     safe_mode: Mapped[bool] = mapped_column(Boolean, default=True)
     manual_approval: Mapped[bool] = mapped_column(Boolean, default=True)
     rate_limit_rps: Mapped[float] = mapped_column(Float, default=2.0)
+    client_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    environment: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    business_context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scope_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    roe_restrictions: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     scans: Mapped[list["Scan"]] = relationship(back_populates="target", cascade="all, delete-orphan")
@@ -72,6 +77,8 @@ class Scan(Base):
     progress_percent: Mapped[float] = mapped_column(Float, default=0.0)
     current_phase: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     target: Mapped["Target"] = relationship(back_populates="scans")
     endpoints: Mapped[list["Endpoint"]] = relationship(back_populates="scan", cascade="all, delete-orphan")
@@ -133,6 +140,10 @@ class Finding(Base):
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)
     reproduction_steps: Mapped[list] = mapped_column(JSON, default=list)
     false_positive: Mapped[bool] = mapped_column(Boolean, default=False)
+    triage_status: Mapped[str] = mapped_column(String(32), default="open", nullable=False)
+    triage_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    triage_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    related_finding_ids: Mapped[list] = mapped_column(JSON, default=list)
     ai_analysis: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
@@ -194,4 +205,22 @@ class AuditLog(Base):
     target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     scan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SmbMonitor(Base):
+    """Weekly SMB recheck schedule (additive product surface)."""
+
+    __tablename__ = "smb_monitors"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    target_id: Mapped[str] = mapped_column(String(36), ForeignKey("targets.id"), nullable=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    interval_hours: Mapped[int] = mapped_column(Integer, default=168)  # weekly
+    notify_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_scan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_health_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

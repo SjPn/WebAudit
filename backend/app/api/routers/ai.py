@@ -170,7 +170,7 @@ async def _run_ai_analysis_task(scan_id: str) -> None:
                     except (ValueError, IndexError):
                         pass
 
-            orchestrator = AgentOrchestrator(db, scan_id)
+            orchestrator = AgentOrchestrator(db, scan_id, target_url=target.base_url)
             instruction = (scan.config or {}).get("scan_instruction")
             results = await orchestrator.run_full_analysis(
                 target_url=target.base_url,

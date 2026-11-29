@@ -33,13 +33,16 @@ red/.env
 !.env.example
 !**/.env.example
 
-# Operator credential lists (SecLists / local copies — not for public repo)
-data/wordlists/user.txt
-data/wordlists/passwords.txt
-
 # Local DB & caches
 backend/webaudit.db
 webaudit.db
+frontend/tsconfig.tsbuildinfo
+
+# Local QA / temp dumps (never commit)
+data/tmp_*
+data/_eval_*
+data/_qa_*
+backend/.pytest_cache/
 
 # IDE
 .idea/
@@ -49,3 +52,9 @@ webaudit.db
 # OS
 .DS_Store
 Thumbs.db
+
+# Local benchmark run artifacts
+data/benchmarks/dvwa_*
+data/benchmarks/last-*.json
+data/benchmarks/report-*.json
+data/benchmarks/zero-findings-partial.json

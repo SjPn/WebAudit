@@ -83,7 +83,13 @@ async def collect_security_header_activities(
                 reasoning=good_reason if present else bad_reason,
                 request_summary=f"GET {base_url}",
                 response_summary=f"HTTP {status}; {label}: {value[:80] if value else '(absent)'}",
-                result={"header": label, "present": present, "value": value[:200] if value else None},
+                result={
+                    "kind": "security",
+                    "header": label,
+                    "present": present,
+                    "value": value[:200] if value else None,
+                },
+                result_role="probe",
             )
         )
 
@@ -112,7 +118,12 @@ async def collect_security_header_activities(
                     else f"Session cookie missing: {', '.join(missing)} — easier session hijack via XSS or HTTP."
                 ),
                 response_summary=set_cookie[:120],
-                result={"missing_flags": missing, "cookie_preview": set_cookie[:120]},
+                result={
+                    "kind": "security",
+                    "missing_flags": missing,
+                    "cookie_preview": set_cookie[:120],
+                },
+                result_role="probe",
             )
         )
 

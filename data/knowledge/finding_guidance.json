@@ -1,0 +1,403 @@
+{
+  "default": {
+    "title_ru": "Потенциальная уязвимость",
+    "impact_ru": "Зависит от контекста: от утечки данных до полного компромисса сервера.",
+    "consequences_ru": "Несанкционированный доступ, изменение данных, простой, репутационный ущерб, штрафы по 152-ФЗ/GDPR при утечке ПДн.",
+    "prevalence_ru": "Веб-уязвимости стабильно входят в OWASP Top 10; доля конкретного типа зависит от стека. Смотрите OWASP Testing Guide и отчёты вашей отрасли.",
+    "remediation_steps": [
+      "Зафиксируйте находку в тикете с приоритетом по severity.",
+      "Проверьте воспроизведение в staging, затем исправьте и перезапустите скан."
+    ],
+    "references": [
+      {"label": "OWASP WSTG", "url": "https://owasp.org/www-project-web-security-testing-guide/"},
+      {"label": "OWASP Top 10", "url": "https://owasp.org/www-project-top-ten/"}
+    ]
+  },
+  "xss": {
+    "title_ru": "Межсайтовый скриптинг (XSS)",
+    "impact_ru": "Злоумышленник выполняет JavaScript в браузере жертвы от имени вашего сайта.",
+    "consequences_ru": "Кража сессии (cookie), подмена страницы, фишинг, действия от имени пользователя (переводы, смена пароля), распространение атаки на админов.",
+    "prevalence_ru": "OWASP Top 10 2021 — A03 Injection; XSS остаётся одной из самых частых находок в DAST/SAST. В отраслевых отчётах веб-пентестов встречается в значительной доле проектов (оценка 25–40%, не единая глобальная метрика «атак за год»).",
+    "remediation_steps": [
+      "Экранируйте вывод по контексту (HTML, атрибут, JS, URL) — prefer framework auto-escaping.",
+      "Включите Content-Security-Policy (CSP) с nonce/hash для script-src.",
+      "Для cookie сессии: HttpOnly, Secure, SameSite=Lax/Strict.",
+      "Проведите code review мест, где пользовательский ввод попадает в HTML без санитизации."
+    ],
+    "references": [
+      {"label": "OWASP XSS Prevention", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"},
+      {"label": "PortSwigger XSS", "url": "https://portswigger.net/web-security/cross-site-scripting"},
+      {"label": "CWE-79", "url": "https://cwe.mitre.org/data/definitions/79.html"}
+    ]
+  },
+  "sqli": {
+    "title_ru": "Внедрение SQL (SQLi)",
+    "impact_ru": "Параметры запроса попадают в SQL без параметризации — возможен доступ к БД.",
+    "consequences_ru": "Чтение/изменение/удаление данных, обход авторизации, иногда RCE через расширения СУБД (xp_cmdshell, INTO OUTFILE).",
+    "prevalence_ru": "Классика OWASP Top 10 (A03). В публичных базах утечек SQLi-инциденты регулярны; для DAST — один из топ-сигнатур. CISA KEV периодически включает эксплуатируемые SQLi в продуктах.",
+    "remediation_steps": [
+      "Только параметризованные запросы / ORM; запрет конкатенации SQL со строками пользователя.",
+      "Минимальные права учётки БД (не DBA для приложения).",
+      "WAF только как дополнение, не замена исправлению кода.",
+      "Повторите тест после фикса; при необходимости — sqlmap в staging для регрессии."
+    ],
+    "references": [
+      {"label": "OWASP SQLi", "url": "https://owasp.org/www-community/attacks/SQL_Injection"},
+      {"label": "OWASP Query Parameterization", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html"},
+      {"label": "CWE-89", "url": "https://cwe.mitre.org/data/definitions/89.html"}
+    ]
+  },
+  "ssrf": {
+    "title_ru": "Подделка запроса со стороны сервера (SSRF)",
+    "impact_ru": "Сервер выполняет HTTP-запросы по URL, который задаёт атакующий.",
+    "consequences_ru": "Сканирование внутренней сети, доступ к metadata (169.254.169.254), Redis, админ-панелям, обход firewall.",
+    "prevalence_ru": "OWASP Top 10 2021 — A10 SSRF; рост с микросервисами и webhooks. Частая тема bug bounty на приложениях с «fetch URL».",
+    "remediation_steps": [
+      "Белый список доменов/схем; блок private IP, localhost, link-local.",
+      "Разделение сети приложения от чувствительных сервисов.",
+      "Не передавайте сырой URL в backend fetch без валидации.",
+      "Используйте DNS rebinding protections там, где нужны внешние URL."
+    ],
+    "references": [
+      {"label": "OWASP SSRF", "url": "https://owasp.org/www-community/attacks/Server_Side_Request_Forgery"},
+      {"label": "PortSwigger SSRF", "url": "https://portswigger.net/web-security/ssrf"},
+      {"label": "CWE-918", "url": "https://cwe.mitre.org/data/definitions/918.html"}
+    ]
+  },
+  "idor": {
+    "title_ru": "Нарушение контроля доступа (IDOR / BOLA)",
+    "impact_ru": "Можно обратиться к чужим объектам, подставив другой ID в URL/API.",
+    "consequences_ru": "Утечка чужих заказов, документов, профилей; эскалация при предсказуемых ID.",
+    "prevalence_ru": "OWASP Top 10 2021 — A01 Broken Access Control; #1 в API (OWASP API Top 10 — BOLA). Очень частая находка в REST/GraphQL.",
+    "remediation_steps": [
+      "Проверка владельца объекта на сервере для каждого запроса (не только «залогинен»).",
+      "Непредсказуемые ID (UUID), не последовательные integer в URL.",
+      "Тесты с двумя ролями/аккаунтами (см. Authenticated scan в WEBAUDIT).",
+      "Логирование отказов доступа."
+    ],
+    "references": [
+      {"label": "OWASP IDOR", "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/04-Testing_for_Insecure_Direct_Object_References"},
+      {"label": "OWASP API BOLA", "url": "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},
+      {"label": "CWE-639", "url": "https://cwe.mitre.org/data/definitions/639.html"}
+    ]
+  },
+  "cors": {
+    "title_ru": "Небезопасная настройка CORS",
+    "impact_ru": "Браузер разрешает чужому сайту читать ответы API с учётными данными жертвы.",
+    "consequences_ru": "Кража JSON с токенами/ПДн при посещении вредоносной страницы залогиненным пользователем.",
+    "prevalence_ru": "Частая misconfiguration в SPA и API; встречается на пентестах регулярно, реже в массовых «массовых атаках за год».",
+    "remediation_steps": [
+      "Не отражайте Origin без проверки; не используйте Access-Control-Allow-Origin: * с credentials.",
+      "Явный whitelist доверенных origin.",
+      "Чувствительные операции — только same-site или отдельный auth."
+    ],
+    "references": [
+      {"label": "OWASP CORS", "url": "https://owasp.org/www-community/attacks/CORS_OriginHeaderScrutiny"},
+      {"label": "PortSwigger CORS", "url": "https://portswigger.net/web-security/cors"}
+    ]
+  },
+  "csrf": {
+    "title_ru": "Межсайтовая подделка запроса (CSRF)",
+    "impact_ru": "Сайт принимает state-changing запросы без проверки намерения пользователя.",
+    "consequences_ru": "Смена email/пароля, переводы, админ-действия от имени жертвы, открывшей вредоносную страницу.",
+    "prevalence_ru": "Снижается с SameSite cookies, но всё ещё в OWASP WSTG; актуально для legacy форм без токенов.",
+    "remediation_steps": [
+      "CSRF-токен на всех POST/PUT/DELETE (synchronizer token).",
+      "SameSite=Lax/Strict на session cookie.",
+      "Проверка Origin/Referer как дополнение.",
+      "Для API — не cookie-only auth без доп. защиты."
+    ],
+    "references": [
+      {"label": "OWASP CSRF", "url": "https://owasp.org/www-community/attacks/csrf"},
+      {"label": "OWASP CSRF Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html"}
+    ]
+  },
+  "open_redirect": {
+    "title_ru": "Открытое перенаправление",
+    "impact_ru": "Параметр redirect/url ведёт на произвольный внешний сайт.",
+    "consequences_ru": "Фишинг «от имени» вашего домена, обход фильтров почты, цепочки с OAuth token theft.",
+    "prevalence_ru": "Типичная находка на login/logout; в bounty часто как low/medium.",
+    "remediation_steps": [
+      "Whitelist разрешённых path или доменов для redirect.",
+      "Относительные редиректы только внутри приложения.",
+      "Предупреждение пользователю при выходе на внешний URL."
+    ],
+    "references": [
+      {"label": "OWASP Open Redirect", "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/04-Testing_for_Client-side_URL_Redirect"},
+      {"label": "CWE-601", "url": "https://cwe.mitre.org/data/definitions/601.html"}
+    ]
+  },
+  "weak-credentials": {
+    "title_ru": "Слабые или дефолтные учётные данные",
+    "impact_ru": "Подобран или принят слабый пароль / дефолтный логин на форме входа.",
+    "consequences_ru": "Полный доступ к аккаунту, lateral movement, компрометация админки, утечка данных пользователей.",
+    "prevalence_ru": "Credential stuffing — массовые автоматизированные атаки (отчёты Verizon DBIR: stolen creds — топ вектор). Brute force на login — ежедневный фон в интернете.",
+    "remediation_steps": [
+      "Политика паролей + MFA для админов и пользователей.",
+      "Блокировка/замедление после N неудачных попыток, CAPTCHA при аномалиях.",
+      "Запрет известных дефолтов (admin/admin); принудительная смена при первом входе.",
+      "Мониторинг успешных входов с новых IP/устройств."
+    ],
+    "references": [
+      {"label": "OWASP Authentication", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html"},
+      {"label": "NIST SP 800-63B", "url": "https://pages.nist.gov/800-63-3/sp800-63b.html"}
+    ]
+  },
+  "credential-test": {
+    "title_ru": "Тест перебора учётных данных (без успеха)",
+    "impact_ru": "Форма входа допускает автоматизированный перебор; успешный пароль не найден в этом прогоне.",
+    "consequences_ru": "Риск остаётся: при отсутствии rate limit атакующий может продолжить перебор с другими словарями.",
+    "prevalence_ru": "См. credential stuffing / brute force — один из самых массовых видов атак на интернет-логины.",
+    "remediation_steps": [
+      "Rate limiting, account lockout, MFA.",
+      "Убедитесь, что ответы на неверный пароль не раскрывают «user exists».",
+      "Логируйте и алертьте серии неудачных входов."
+    ],
+    "references": [
+      {"label": "OWASP Blocking Brute Force", "url": "https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks"}
+    ]
+  },
+  "file-upload": {
+    "title_ru": "Небезопасная загрузка файлов",
+    "impact_ru": "Можно загрузить опасный тип файла или выполнить его на сервере.",
+    "consequences_ru": "Remote Code Execution, deface, хранение malware, обход антивируса пользователей.",
+    "prevalence_ru": "Критичные CVE на upload-компоненты регулярно; в пентестах — средняя частота, высокий impact при успехе.",
+    "remediation_steps": [
+      "Белый список расширений и MIME, проверка magic bytes.",
+      "Хранение вне web root; случайные имена; без выполнения в каталоге upload.",
+      "Отдельный домен/CDN для пользовательского контента.",
+      "Сканирование AV на upload."
+    ],
+    "references": [
+      {"label": "OWASP Unrestricted Upload", "url": "https://owasp.org/www-community/vulnerabilities/Unrestricted_File_Upload"},
+      {"label": "CWE-434", "url": "https://cwe.mitre.org/data/definitions/434.html"}
+    ]
+  },
+  "database-exposure": {
+    "title_ru": "Открытая панель управления БД",
+    "impact_ru": "phpMyAdmin, Adminer или аналог доступен из интернета без должной защиты.",
+    "consequences_ru": "Полный дамп БД, изменение данных, pivot во внутреннюю сеть.",
+    "prevalence_ru": "Типичная misconfiguration; регулярно в shodan-сканах и пентестах.",
+    "remediation_steps": [
+      "Убрать панель из публичного интернета; VPN/bastion только.",
+      "Сильная аутентификация, IP allowlist, отдельные учётки.",
+      "Мониторинг появления /phpmyadmin в деплоях."
+    ],
+    "references": [
+      {"label": "OWASP Security Misconfiguration", "url": "https://owasp.org/Top10/2021/A05_2021-Security_Misconfiguration/"}
+    ]
+  },
+  "env-exposure": {
+    "title_ru": "Утечка конфигурации (.env, backup)",
+    "impact_ru": "Секреты, пароли БД или ключи API доступны по HTTP.",
+    "consequences_ru": "Мгновенный полный компромисс связанных систем, утечка в поисковики/кэши.",
+    "prevalence_ru": "Частая ошибка деплоя; регулярно в bug bounty как critical.",
+    "remediation_steps": [
+      "Секреты только в vault/env на сервере, не в git.",
+      "Блок .env в web server config; нет backup в public dirs.",
+      "Ротация скомпрометированных ключей.",
+      "Сканирование репозитория на secrets (gitleaks)."
+    ],
+    "references": [
+      {"label": "OWASP Configuration", "url": "https://owasp.org/www-project-top-ten/2017/A6_2017-Security_Misconfiguration"},
+      {"label": "12-factor config", "url": "https://12factor.net/config"}
+    ]
+  },
+  "robots-txt": {
+    "title_ru": "Раскрытие информации через robots.txt",
+    "impact_ru": "Сам факт наличия robots.txt обычно нормален, но он может подсказать атакующему скрытые разделы, админ-панели, тестовые URL или старые директории.",
+    "consequences_ru": "Ускорение поиска чувствительных точек (admin, backup, staging), рост вероятности успешного перебора путей и дальнейших атак.",
+    "prevalence_ru": "Очень частая находка. Это чаще «инфо»/low и становится проблемой, когда в robots.txt перечислены реальные чувствительные пути или тестовые окружения.",
+    "remediation_steps": [
+      "Проверьте содержимое robots.txt: уберите реальные чувствительные URL (admin, backup, /staging, /old).",
+      "Не полагайтесь на Disallow как на защиту: закрывайте доступ сервером (auth/VPN/IP allowlist).",
+      "Если нужно скрыть раздел от индексации — используйте авторизацию и/или отдельный домен для админки."
+    ],
+    "references": [
+      {"label": "OWASP WSTG — Information Disclosure", "url": "https://owasp.org/www-project-web-security-testing-guide/"},
+      {"label": "PortSwigger — Information disclosure", "url": "https://portswigger.net/web-security/information-disclosure"}
+    ]
+  },
+  "hardcoded-secret": {
+    "title_ru": "Секреты в коде или ответах",
+    "impact_ru": "API-ключи, токены или пароли видны в JS, HTML или репозитории.",
+    "consequences_ru": "Злоупотребление API, биллинг, доступ к облаку, утечка данных клиентов.",
+    "prevalence_ru": "SAST/secret scanning — одна из частых автоматических находок в CI.",
+    "remediation_steps": [
+      "Удалить секрет из кода; ротировать ключ.",
+      "Server-side proxy для вызовов, требующих секрет.",
+      "Pre-commit hooks + secret scanning в CI."
+    ],
+    "references": [
+      {"label": "OWASP Secrets Management", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html"}
+    ]
+  },
+  "path_traversal": {
+    "title_ru": "Обход пути / LFI",
+    "impact_ru": "Параметр файла читает произвольные пути на сервере (../etc/passwd).",
+    "consequences_ru": "Утечка исходников, конфигов, ключей; иногда RCE через log poisoning.",
+    "prevalence_ru": "Классическая OWASP; встречается реже XSS/SQLi, но impact высокий.",
+    "remediation_steps": [
+      "Канонизация пути; chroot к разрешённой директории.",
+      "ID файла вместо имени пути от пользователя.",
+      "Отключить include по пользовательскому вводу."
+    ],
+    "references": [
+      {"label": "OWASP Path Traversal", "url": "https://owasp.org/www-community/attacks/Path_Traversal"},
+      {"label": "CWE-22", "url": "https://cwe.mitre.org/data/definitions/22.html"}
+    ]
+  },
+  "command_injection": {
+    "title_ru": "Внедрение команд ОС",
+    "impact_ru": "Пользовательский ввод попадает в shell/system вызов.",
+    "consequences_ru": "Полный контроль сервера, ransomware, pivot, кража данных.",
+    "prevalence_ru": "Реже SQLi, но в CVE и пентестах — critical; часто в DevOps-скриптах и legacy PHP.",
+    "remediation_steps": [
+      "Никакого shell с пользовательским вводом; API без shell=True.",
+      "Строгая валидация allowlist аргументов.",
+      "Least privilege для процесса приложения."
+    ],
+    "references": [
+      {"label": "OWASP Command Injection", "url": "https://owasp.org/www-community/attacks/Command_Injection"},
+      {"label": "CWE-78", "url": "https://cwe.mitre.org/data/definitions/78.html"}
+    ]
+  },
+  "jwt": {
+    "title_ru": "Проблемы с JWT / токенами API",
+    "impact_ru": "Слабая подпись, alg=none, долгий TTL или утечка secret.",
+    "consequences_ru": "Подделка токена, захват сессии API, доступ к чужим данным.",
+    "prevalence_ru": "Частая находка в SPA/mobile API; OWASP API Security Top 10.",
+    "remediation_steps": [
+      "Сильный secret/асимметричные ключи; ротация.",
+      "Запрет none/HS256 downgrade; валидация iss/aud/exp.",
+      "Короткий TTL + refresh с rotation.",
+      "Не хранить JWT в localStorage при XSS-риске — httpOnly cookie."
+    ],
+    "references": [
+      {"label": "OWASP JWT Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"}
+    ]
+  },
+  "graphql_abuse": {
+    "title_ru": "Небезопасный GraphQL",
+    "impact_ru": "Introspection, batching или глубина запросов без лимитов.",
+    "consequences_ru": "DoS, утечка схемы, обход авторизации через вложенные поля.",
+    "prevalence_ru": "Рост с GraphQL adoption; типичные checklist-пункты в API пентестах.",
+    "remediation_steps": [
+      "Отключить introspection в production.",
+      "Лимиты глубины/сложности/query cost analysis.",
+      "Авторизация на уровне резолверов, не только HTTP."
+    ],
+    "references": [
+      {"label": "OWASP GraphQL Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html"}
+    ]
+  },
+  "ssti": {
+    "title_ru": "Инъекция в шаблон (SSTI)",
+    "impact_ru": "Пользовательский ввод интерпретируется шаблонизатором (Jinja, Twig…).",
+    "consequences_ru": "RCE на сервере, чтение файлов, обход sandbox шаблона.",
+    "prevalence_ru": "Реже XSS; известны эксплойты на популярные engines — смотрите CVE по вашему фреймворку.",
+    "remediation_steps": [
+      "Не подставлять сырой ввод в шаблон; sandboxed/logic-less templates.",
+      "Обновить engine; отключить опасные глобалы в sandbox."
+    ],
+    "references": [
+      {"label": "PortSwigger SSTI", "url": "https://portswigger.net/web-security/server-side/template-injection"},
+      {"label": "CWE-1336", "url": "https://cwe.mitre.org/data/definitions/1336.html"}
+    ]
+  },
+  "security-headers": {
+    "title_ru": "Отсутствуют или слабые security headers",
+    "impact_ru": "Браузер и CDN не получают подсказок по защите (HSTS, CSP, nosniff).",
+    "consequences_ru": "Выше impact XSS, clickjacking, MIME sniffing; проще downgrade на HTTP.",
+    "prevalence_ru": "Очень частая находка hardening-сканов; быстрые исправления на уровне nginx/CDN.",
+    "remediation_steps": [
+      "HSTS, CSP (сначала Report-Only), X-Content-Type-Options, X-Frame-Options, Referrer-Policy.",
+      "Проверить curl -I после деплоя."
+    ],
+    "references": [
+      {"label": "OWASP Secure Headers", "url": "https://owasp.org/www-project-secure-headers/"}
+    ]
+  },
+  "cache-misconfiguration": {
+    "title_ru": "Неверная настройка кэширования",
+    "impact_ru": "Персональные или чувствительные ответы могут кэшироваться CDN/браузером.",
+    "consequences_ru": "Утечка данных другим пользователям через shared cache, cache poisoning.",
+    "prevalence_ru": "Встречается на SPA/API за CDN; типичный quick win для DevOps.",
+    "remediation_steps": [
+      "Cache-Control: private, no-store для authenticated endpoints.",
+      "Vary: Cookie; не кэшировать ответы с Set-Cookie."
+    ],
+    "references": [
+      {"label": "OWASP Web Cache Deception", "url": "https://owasp.org/www-community/attacks/Web_Cache_Deception"}
+    ]
+  },
+  "clickjacking": {
+    "title_ru": "Clickjacking (UI redress)",
+    "impact_ru": "Страница может быть встроена во вредоносный сайт — пользователь кликает «не туда».",
+    "consequences_ru": "Несанкционированные действия в интерфейсе (переводы, смена настроек) при авторизованной сессии.",
+    "prevalence_ru": "Типичная misconfiguration; быстрый фикс через X-Frame-Options или CSP frame-ancestors.",
+    "remediation_steps": [
+      "CSP: frame-ancestors 'self' или X-Frame-Options: DENY/SAMEORIGIN.",
+      "Проверить curl -I после деплоя."
+    ],
+    "references": [
+      {"label": "PortSwigger Clickjacking", "url": "https://portswigger.net/web-security/clickjacking"}
+    ]
+  },
+  "admin-panel": {
+    "title_ru": "Открытая админ-панель или путь",
+    "impact_ru": "Административный интерфейс доступен из интернета без дополнительной защиты.",
+    "consequences_ru": "Brute-force логина, эксплуатация известных CVE в админке, эскалация после компрометации пароля.",
+    "prevalence_ru": "Частая находка dir discovery; критичность зависит от auth и exposure.",
+    "remediation_steps": [
+      "Ограничить доступ по VPN/IP allowlist или отдельный admin hostname.",
+      "MFA на всех admin-аккаунтах; rate limit на login.",
+      "Убрать default credentials; скрыть панель с публичного индекса."
+    ],
+    "references": [
+      {"label": "OWASP WSTG Access Control", "url": "https://owasp.org/www-project-web-security-testing-guide/"}
+    ]
+  },
+  "rate-limit": {
+    "title_ru": "Отсутствует или слабый rate limiting",
+    "impact_ru": "Массовые запросы не ограничиваются — возможен brute-force и DoS.",
+    "consequences_ru": "Перебор паролей, спам API, деградация сервиса для всех пользователей.",
+    "prevalence_ru": "Часто на login и публичных API; стандартный hardening-пункт.",
+    "remediation_steps": [
+      "Лимиты на login/API (per IP + per account).",
+      "CAPTCHA или lockout после N неудачных попыток.",
+      "WAF/CDN rate limits на edge."
+    ],
+    "references": [
+      {"label": "OWASP Blocking Brute Force", "url": "https://owasp.org/www-community/controls/Blocking_Brute_Force_Attacks"}
+    ]
+  },
+  "path-discovery": {
+    "title_ru": "Интересные пути / directory discovery",
+    "impact_ru": "Обнаружены URL, которые не должны быть публичными или раскрывают структуру приложения.",
+    "consequences_ru": "Утечка backup, admin, debug endpoints; расширение attack surface.",
+    "prevalence_ru": "Ожидаемый результат dir discovery; вручную подтвердите каждый путь.",
+    "remediation_steps": [
+      "Закрыть или авторизовать чувствительные пути.",
+      "404/403 вместо 200 на неиспользуемые legacy URL.",
+      "Убрать backup и dev-артефакты из production."
+    ],
+    "references": [
+      {"label": "OWASP WSTG Enumerate Infrastructure", "url": "https://owasp.org/www-project-web-security-testing-guide/"}
+    ]
+  },
+  "false-positive": {
+    "title_ru": "Сигнал не подтверждён при ретесте",
+    "impact_ru": "Автоматическая находка не воспроизвелась — вероятен ложный сигнал или уже исправленный баг.",
+    "consequences_ru": "Низкий риск если не подтверждено вручную; не тратьте время на фикс без PoC.",
+    "prevalence_ru": "Нормально для DAST после verify-фазы; triage как false positive или info.",
+    "remediation_steps": [
+      "Пометить triage false positive или оставить info.",
+      "При сомнении — один ручный PoC в Burp.",
+      "Не включать в executive report без подтверждения."
+    ],
+    "references": [
+      {"label": "OWASP WSTG", "url": "https://owasp.org/www-project-web-security-testing-guide/"}
+    ]
+  }
+}

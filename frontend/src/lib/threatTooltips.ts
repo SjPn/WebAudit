@@ -15,7 +15,7 @@ export const THREAT_TOOLTIPS: Record<string, string> = {
   insecure_deserialization: "Небезопасная десериализация (Java, PHP, Python pickle) — RCE, экспертный режим.",
   http_smuggling: "Расхождение front/back при Content-Length и chunked — обход WAF, cache poisoning.",
   csrf: "Запрос от имени жертвы без CSRF-токена — смена пароля, перевод, действия в аккаунте.",
-  idor: "Доступ к чужим объектам по подмене ID (BOLA). С двумя ролями — cross-role сравнение.",
+  idor: "Доступ к чужим объектам по подмене ID (BOLA). Нужны 2 роли (Advanced → Second role) — иначе coverage gap; автозапуск IDOR + AuthZ playbooks.",
   cors: "Слишком широкий Access-Control-Allow-Origin — кража данных с другого сайта.",
   jwt: "Слабый секрет, alg=none, подмена claims — обход API-авторизации.",
   graphql_abuse: "Introspection, batching, глубокие запросы — DoS и утечка схемы/данных.",

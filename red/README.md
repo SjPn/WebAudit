@@ -2,6 +2,8 @@
 
 **Red team module** embedded in main WEBAUDIT API (`/api/v1/red/*`, UI `/red`). Standalone `:8100` CLI remains optional. Kali **sandbox** is optional Docker.
 
+> **Когда нужен Docker:** только для shell/nmap/metasploit (модуль **infra**, пресет Red, панель Kali, вкладка Red). Обычный web-скан и **credential_brute** — без Docker. См. [docs/INFRA_DOCKER.md](../docs/INFRA_DOCKER.md).
+
 > Read [DISCLAIMER.md](DISCLAIMER.md) before use.
 
 ## Architecture

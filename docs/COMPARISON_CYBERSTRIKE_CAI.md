@@ -40,8 +40,8 @@ We do **not** port CyberStrike’s 7,300 skills, MCP Bolt fleet, or CAI’s shel
 | Multi LLM providers | 15+ | 300+ (LiteLLM) | OpenAI, Ollama, **custom base URL** |
 | Built-in browser capture | ✅ HackBrowser | — | ✅ Playwright (optional) |
 | Remote tool execution (Bolt) | ✅ | — | ❌ Out of scope (security) |
-| Shell / nmap / metasploit | ✅ MCP | ✅ LinuxCmd | ❌ By design |
-| Mobile / cloud / AD agents | ✅ | Extensions | ❌ Web focus |
+| Shell / nmap / metasploit | ✅ MCP | ✅ LinuxCmd | ✅ Kali sandbox (`infra` module, AI `sandbox_exec`) |
+| Mobile / cloud / AD agents | ✅ | Extensions | ✅ Playbooks + finding hints (`infra_playbooks.json`, Vault import) |
 | TUI / CLI chat | ✅ | ✅ `cai` | ❌ Web UI |
 | PDF/HTML reports | Via agents | Via agents | ✅ Built-in |
 

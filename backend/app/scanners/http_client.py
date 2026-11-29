@@ -7,6 +7,7 @@ import httpx
 
 from app.auth.rate_limiter import RateLimiter
 from app.auth.scope import ScopeEnforcer
+from app.config import get_settings
 from app.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -19,19 +20,24 @@ class ScopedHttpClient:
         rate_limiter: RateLimiter,
         timeout: float = 30.0,
         scan_id: str | None = None,
+        verify_tls: bool | None = None,
     ) -> None:
         self.scope = scope
         self.rate_limiter = rate_limiter
         self.timeout = timeout
         self.scan_id = scan_id
+        self.verify_tls = (
+            get_settings().http_verify_tls if verify_tls is None else verify_tls
+        )
         self._client: httpx.AsyncClient | None = None
         self.transactions: list[dict[str, Any]] = []
+        self.transport_errors: list[dict[str, str]] = []
 
     async def __aenter__(self) -> "ScopedHttpClient":
         self._client = httpx.AsyncClient(
             timeout=self.timeout,
             follow_redirects=True,
-            verify=True,
+            verify=self.verify_tls,
             headers={"User-Agent": "WEBAUDIT/1.0 (Authorized Security Testing)"},
         )
         return self
@@ -51,8 +57,27 @@ class ScopedHttpClient:
         assert self._client is not None
 
         start = time.monotonic()
-        response = await self._client.request(method, url, **kwargs)
+        try:
+            response = await self._client.request(method, url, **kwargs)
+        except httpx.RequestError as exc:
+            self.transport_errors.append(
+                {
+                    "method": method,
+                    "url": url,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:500],
+                }
+            )
+            logger.debug(
+                "http_request_failed",
+                method=method,
+                url=url,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            raise
         elapsed_ms = (time.monotonic() - start) * 1000
+        self.rate_limiter.report_response(response.status_code, dict(response.headers))
 
         body_preview = response.text[:5000] if response.text else None
         req_body = kwargs.get("content") or kwargs.get("data") or kwargs.get("json")

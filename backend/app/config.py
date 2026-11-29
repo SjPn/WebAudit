@@ -48,9 +48,20 @@ class Settings(BaseSettings):
     ai_provider: Literal["openai", "ollama", "none"] = "none"
 
     default_rate_limit_rps: float = 2.0
+    scan_stale_hours: float = Field(
+        default=6.0,
+        description="Running/pending scans older than this are marked error by watchdog",
+    )
     max_crawl_depth: int = 5
     max_pages_per_scan: int = 500
     request_timeout_seconds: float = 30.0
+    http_verify_tls: bool = Field(
+        default=True,
+        description=(
+            "Verify target TLS certificates. Keep enabled by default; disable only "
+            "for authorized testing of targets with an incomplete certificate chain."
+        ),
+    )
     safe_mode_default: bool = True
     manual_approval_default: bool = False
 
@@ -70,10 +81,40 @@ class Settings(BaseSettings):
         default=None,
         description="Local file with one password per line (e.g. E:/passwords.txt)",
     )
-    credential_max_usernames: int = 50
-    credential_max_passwords_per_user: int = 80
-    credential_max_attempts_safe: int = 30
-    credential_max_attempts_full: int = 800
+    credential_passwords_top_path: str | None = Field(
+        default=None,
+        description="Top-N breach passwords (default data/wordlists/passwords-top500.txt)",
+    )
+    credential_usernames_top_path: str | None = Field(
+        default=None,
+        description="Top-N logins (default data/wordlists/users-top150.txt)",
+    )
+    credential_wordlist_mode_default: str = Field(
+        default="top500",
+        description="Default spray size: top500 or full",
+    )
+    credential_max_usernames: int = 500
+    credential_max_passwords_per_user: int = Field(
+        default=0,
+        description="Passwords per username (0 = entire passwords.txt)",
+    )
+    credential_max_attempts_safe: int = 200
+    credential_max_attempts_top500: int = Field(
+        default=500,
+        description="Max login pairs in top500 wordlist mode (not users×passwords)",
+    )
+    credential_max_usernames_top500: int = Field(
+        default=10,
+        description="Max usernames to spray in top500 mode (passwords spread across them)",
+    )
+    credential_max_attempts_full: int = Field(
+        default=0,
+        description="Max login pairs built (0 = unlimited, bounded by users×passwords)",
+    )
+    credential_full_wordlist_default: bool = Field(
+        default=True,
+        description="When credential_brute module runs without safe_mode, use full wordlists",
+    )
 
     cors_origins: list[str] = Field(
         default_factory=lambda: [
@@ -92,6 +133,15 @@ class Settings(BaseSettings):
 
     discord_webhook: str | None = Field(default=None, description="Discord webhook URL for alerts")
     discord_min_severity: str = Field(default="high", description="Minimum severity for Discord alerts")
+    soar_webhook: str | None = Field(default=None, description="SOAR/generic JSON webhook for structured alerts")
+    telegram_bot_token: str | None = Field(default=None, description="Telegram bot token for ASM alerts")
+    telegram_chat_id: str | None = Field(default=None, description="Telegram chat id for ASM alerts")
+    cloudflare_api_token: str | None = Field(default=None, description="Optional Cloudflare API token for one-click HSTS")
+    cloudflare_zone_id: str | None = Field(default=None, description="Cloudflare zone id for auto header fixes")
+    webhook_confirmed_only: bool = Field(
+        default=True,
+        description="Only send webhooks for confirmed findings or triage_status=confirmed",
+    )
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -105,6 +155,30 @@ class Settings(BaseSettings):
             return [o.strip() for o in raw.split(",") if o.strip()]
         return v
     max_fuzz_payloads_per_param: int = 160
+    max_fuzz_payloads_balanced: int = Field(
+        default=40,
+        description="Payload cap per param for balanced/full-balanced scans",
+    )
+    fuzz_phase_max_seconds: int = Field(
+        default=900,
+        description="Hard time budget for fuzz phase (seconds); remaining modules still run",
+    )
+    active_phase_max_seconds: int = Field(
+        default=600,
+        description="Hard time budget for active exploit phase (seconds)",
+    )
+    secrets_phase_max_seconds: int = Field(
+        default=180,
+        description="Hard time budget for secrets/path probe phase (seconds)",
+    )
+    nuclei_early_default: bool = Field(
+        default=True,
+        description="Run Nuclei before fuzz so templates are not starved by long fuzz",
+    )
+    finding_body_excerpt_max_chars: int = Field(
+        default=12_000,
+        description="Max characters of exposed file/http body stored in finding evidence",
+    )
 
     vault_path: str = Field(
         default="E:/Other/PenTest/Vault",
@@ -116,6 +190,11 @@ class Settings(BaseSettings):
     )
     rag_enabled: bool = True
 
+    max_concurrent_scans: int = Field(
+        default=2,
+        description="Max scans running in parallel (queue others until a slot frees)",
+    )
+
     enable_oob_default: bool = True
     enable_nuclei_default: bool = False
     oob_servers: list[str] = Field(default_factory=lambda: [
@@ -124,7 +203,21 @@ class Settings(BaseSettings):
         "https://oast.site",
     ])
     nuclei_severity: str = "critical,high,medium"
-    nuclei_timeout_seconds: int = 300
+    nuclei_timeout_seconds: int = 90
+
+    infra_sandbox_enabled: bool = Field(
+        default=True,
+        description="Allow infra tools via Kali docker sandbox (docker-compose.red.yml)",
+    )
+    infra_sandbox_container: str = Field(
+        default="webaudit-red-sandbox",
+        description="Container name for docker exec",
+    )
+    infra_sandbox_timeout: int = 120
+    infra_ai_tools_enabled: bool = Field(
+        default=True,
+        description="Register sandbox_exec/nmap_scan for AI ToolRouter when sandbox enabled",
+    )
 
     def ai_enabled(self) -> bool:
         if self.ai_provider == "ollama":

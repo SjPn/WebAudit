@@ -65,21 +65,28 @@ export function ScanProgress({ scan, onUpdate, compact = false }: Props) {
 
   if (compact) {
     return (
-      <div className="flex items-center gap-2">
-        <div
-          className={cn(
-            "h-1.5 flex-1 rounded-full bg-muted overflow-hidden min-w-[120px]",
-            running && "ring-1 ring-primary/20"
-          )}
-        >
+      <div className="flex flex-col gap-1 min-w-0 flex-1">
+        <div className="flex items-center gap-2">
           <div
             className={cn(
-              "h-full rounded-full transition-all duration-700 ease-out bg-primary/80"
+              "h-1.5 flex-1 rounded-full bg-muted overflow-hidden min-w-[120px]",
+              running && "ring-1 ring-primary/20"
             )}
-            style={{ width: `${Math.min(progress, 100)}%` }}
-          />
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-all duration-700 ease-out bg-primary/80"
+              )}
+              style={{ width: `${Math.min(progress, 100)}%` }}
+            />
+          </div>
+          <StatusBadge status={status} />
         </div>
-        <StatusBadge status={status} />
+        {running && phase === "fuzz" && (
+          <p className="text-[10px] text-muted-foreground truncate">
+            Fuzz: проверка параметров — может занять несколько минут
+          </p>
+        )}
       </div>
     );
   }

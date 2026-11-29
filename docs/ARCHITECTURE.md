@@ -4,6 +4,14 @@
 
 WEBAUDIT is a local-first, AI-assisted web application security testing platform for **authorized security testing only**. All operations are gated by scope enforcement, authorization acknowledgement, rate limiting, and audit logging.
 
+## Transport and coverage semantics
+
+Every scan performs a target preflight request before starting modules. The shared `ScopedHttpClient` verifies TLS certificates by default (`HTTP_VERIFY_TLS=true`). A TLS or network failure sets the scan status to `error` and records an inconclusive diagnostic event; the orchestrator does not continue with misleading `secure` module summaries.
+
+For an authorized target with an incomplete certificate chain, `HTTP_VERIFY_TLS=false` can be set in the local `.env` as a temporary escape hatch. This is intentionally opt-in.
+
+Module summaries expose coverage counters such as `pages_visited`, `endpoints_discovered`, `paths_probed`, and `endpoints_tested`. A zero finding count is not a safety claim when those counters are zero. Infrastructure failures (for example, an unavailable OAST/Interactsh registrar) are Live diagnostics and are excluded from persisted vulnerability findings.
+
 ## System Diagram
 
 ```mermaid
@@ -91,6 +99,7 @@ app/main.py
 │   └── ai/ → ai/
 ├── scanners/crawler.py → browser/, payloads/
 ├── scanners/secrets.py → payloads/patterns
+├── scanners/http_client.py → auth/scope, auth/rate_limiter
 ├── scanners/js_analyzer.py
 ├── fuzzers/engine.py → payloads/, scanners/baseline
 ├── browser/playwright_engine.py
@@ -115,7 +124,7 @@ WEBAUDIT/
 │   │   ├── payloads/
 │   │   ├── reports/
 │   │   ├── ai/
-│   │   ├── knowledge/     # rag.py, phase_playbooks, finding_checklist
+│   │   ├── knowledge/     # rag.py, phase_playbooks, finding_checklist, manual_playbooks
 │   │   ├── auth/
 │   │   ├── storage/
 │   │   └── api/
@@ -160,6 +169,9 @@ WEBAUDIT/
 | started_at | TIMESTAMP | |
 | completed_at | TIMESTAMP | |
 | emergency_stopped | BOOLEAN | |
+| progress_percent | FLOAT | Overall progress |
+| current_phase | VARCHAR | Active phase |
+| error_message | TEXT nullable | Transport or pipeline error |
 
 ### endpoints
 | Column | Type | Description |
@@ -279,6 +291,31 @@ Settings: `CREDENTIAL_USERNAMES_PATH`, `CREDENTIAL_PASSWORDS_PATH`, `CREDENTIAL_
 
 Built-in pairs used only when wordlist paths are unset. `safe_mode` reduces max attempts and delays.
 
+## Manual follow-up (finding verification)
+
+After a finding is stored, operators can request structured manual verification steps without re-running the scan.
+
+```mermaid
+flowchart LR
+    Finding[Finding + evidence] --> Resolve[resolve_playbook_key]
+    Resolve --> Playbook[manual_playbooks.PLAYBOOKS]
+    Playbook --> Steps[concrete_steps up to 16]
+    Finding --> Checklist[finding_checklist + web_checklist.json]
+    Steps --> API[GET /findings/id/manual-followup]
+    Checklist --> API
+    API --> UI[FindingManualFollowupSection]
+    API --> PDF[pdf_builder manual follow-up section]
+```
+
+| Module | Role |
+|--------|------|
+| `manual_playbooks.py` | Category playbooks: payloads, expected signals, CLI (`curl`, `sqlmap`, `dalfox`, `ffuf`, `jwt_tool`, …) |
+| `manual_followup.py` | Glue: repeat scan attempt, baseline control, dedupe, dispatch playbook |
+| `finding_checklist.py` | METHODOLOGY sections + `summary` / `methodology_summary` |
+| `finding_guidance.json` | RU impact/remediation (separate from concrete steps) |
+
+Playbooks cover fuzz categories (`sqli`, `xss`, `lfi`, `ssrf`, …) and scanner findings (`cors`, `jwt`, `env-exposure`, `weak-credentials`, `cache-misconfiguration`, …). Steps are derived from `finding.evidence` (URL, parameter, payload, anomalies).
+
 ## Methodology Phases
 
 Configured via `scan.config.methodology_phases` (list of phase ids). Defined in `backend/app/api/methodology.py` — 24 phases including recon, crawl, directory_discovery, waf_detect, injection, secrets, fuzz_verify, browser, report. Empty or omitted = all phases.
@@ -315,7 +352,7 @@ Configured via `scan.config.methodology_phases` (list of phase ids). Defined in 
 | POST | /api/v1/red/engagements/autonomous | Red: autonomous engagement (embedded) |
 | GET | /api/v1/findings | Global findings (filters) |
 | GET | /api/v1/findings/{id} | Finding detail |
-| GET | /api/v1/findings/{id}/manual-followup | METHODOLOGY checklist items for manual testing |
+| GET | /api/v1/findings/{id}/manual-followup | Concrete verification steps + METHODOLOGY checklist + guidance (RU) |
 | GET | /api/v1/ai/health | AI provider readiness (?probe=true) |
 | GET | /api/v1/ai/scans/{id}/notes | AI agent notes |
 | GET | /api/v1/ai/scans/{id}/analyze/status | AI job status |
@@ -361,3 +398,4 @@ Configured via `scan.config.methodology_phases` (list of phase ids). Defined in 
 6. **Emergency stop** — global scan halt flag in Redis/DB
 7. **Audit logging** — all sensitive actions logged
 8. **No stolen credential DBs** — user wordlists only
+9. **Transport fail-closed** — preflight errors stop the scan instead of producing unsupported security conclusions

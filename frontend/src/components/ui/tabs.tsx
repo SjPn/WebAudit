@@ -12,7 +12,7 @@ export function TabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex h-11 items-center justify-center rounded-lg bg-muted/60 p-1 text-muted-foreground w-full sm:w-auto",
+        "inline-flex h-11 items-center justify-center rounded-xl bg-muted p-1 text-muted-foreground w-full sm:w-auto border border-border/70",
         className
       )}
       {...props}
@@ -29,7 +29,7 @@ export function TabsTrigger({
       className={cn(
         "inline-flex flex-1 sm:flex-none items-center justify-center whitespace-nowrap rounded-md px-4 py-2 text-sm font-medium",
         "transition-all focus-ring",
-        "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+        "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-border/80",
         "hover:text-foreground/80",
         className
       )}

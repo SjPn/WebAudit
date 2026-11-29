@@ -1,0 +1,23 @@
+{
+  "wordpress": {
+    "core_min_safe": "6.4.0",
+    "plugins": {
+      "woocommerce": {"min_safe": "8.0.0", "cve_note": "Keep WooCommerce current — frequent AuthZ/XSS patches"},
+      "elementor": {"min_safe": "3.18.0", "cve_note": "Elementor RCE/XSS advisories historically"},
+      "contact-form-7": {"min_safe": "5.8.0", "cve_note": "Update CF7; older versions had XSS/file upload issues"},
+      "wordpress-seo": {"min_safe": "21.0", "cve_note": "Yoast — keep updated"},
+      "revslider": {"min_safe": "6.6.0", "cve_note": "Slider Revolution — critical history; update or remove"},
+      "js_composer": {"min_safe": "7.0", "cve_note": "WPBakery — update aggressively"},
+      "wordfence": {"min_safe": "7.10.0", "cve_note": "Keep Wordfence updated"},
+      "all-in-one-wp-migration": {"min_safe": "7.78", "cve_note": "Migration plugins are high-value targets"}
+    }
+  },
+  "joomla": {
+    "core_min_safe": "4.4.0",
+    "plugins": {}
+  },
+  "drupal": {
+    "core_min_safe": "10.2.0",
+    "plugins": {}
+  }
+}

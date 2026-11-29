@@ -5,9 +5,12 @@ For Cursor / AI assistants working in this repository.
 ## Start Here
 
 1. **[docs/PROJECT_STATE.md](docs/PROJECT_STATE.md)** — canonical snapshot (features, env, sync, file map)
+1b. **[docs/CAPABILITIES.md](docs/CAPABILITIES.md)** — product capabilities / covered tasks (RU)
+2. **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** — beginner scanner guide (RU)
 2. **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — system design, DB schema, API routes
 3. **[docs/VAULT_INTEGRATION.md](docs/VAULT_INTEGRATION.md)** — Vault wordlists, RAG, checklist, playbooks
 4. **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** — Ollama, ports, sync order
+5. **[docs/BENCHMARK_VALIDATION.md](docs/BENCHMARK_VALIDATION.md)** — FP/FN checks on known vuln labs
 
 ## Project Rules
 
@@ -46,7 +49,7 @@ Vault → SecLists → clean sqli/lfi → methodology → playbooks → RAG inde
 
 - Health: `GET /api/v1/ai/health`
 - Explain event: `POST /api/v1/scans/{scan_id}/events/{event_id}/explain`
-- Finding checklist: `GET /api/v1/findings/{finding_id}/manual-followup`
+- Finding checklist: `GET /api/v1/findings/{finding_id}/manual-followup` — **конкретные шаги** (playbooks по категории) + METHODOLOGY checklist
 - 30B may OOM — see TROUBLESHOOTING.md
 
 ## Red / credentials

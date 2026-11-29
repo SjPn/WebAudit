@@ -1,0 +1,38 @@
+name: WEBAUDIT SARIF CI gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "WEBAUDIT API base URL"
+        required: true
+        default: "http://localhost:8000"
+      scan_id:
+        description: "Completed scan id to gate on"
+        required: true
+
+jobs:
+  sarif-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch SARIF
+        env:
+          API: ${{ inputs.api_url }}
+          SCAN: ${{ inputs.scan_id }}
+        run: |
+          set -euo pipefail
+          curl -fsS "$API/api/v1/product/scans/$SCAN/sarif?confirmed_only=true" -o webaudit.sarif
+          FAIL=$(curl -fsS "$API/api/v1/product/scans/$SCAN/sarif/gate?confirmed_only=true" | python3 -c "import sys,json; print(json.load(sys.stdin).get('failed'))")
+          echo "gate_failed=$FAIL" >> "$GITHUB_OUTPUT"
+          if [ "$FAIL" = "True" ] || [ "$FAIL" = "true" ]; then
+            echo "::error::WEBAUDIT SARIF gate failed (confirmed error-level findings)"
+            exit 1
+          fi
+          echo "SARIF gate passed"
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: webaudit.sarif
+        continue-on-error: true

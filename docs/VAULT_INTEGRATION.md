@@ -126,13 +126,15 @@ WORDLISTS_DIR=E:/Other/PenTest/wordlists
 
 **Сделано:** `import_methodology_checklist.py` → `data/methodology/web_checklist.json`; UI `MethodologyChecklist`; `GET /findings/{id}/manual-followup` + блок в Finding dialog.
 
+**Дополнено (2026-08-28):** `manual_playbooks.py` — **конкретные шаги** по категории finding (payload, ожидаемый результат, готовые команды curl/sqlmap/dalfox/ffuf/jwt_tool). Общий METHODOLOGY-checklist остаётся вторым блоком. См. [USER_GUIDE.md](USER_GUIDE.md) §3.
+
 #### 5. Playbook-подсказки в журнале скана
 
 **Сделано:** `data/knowledge/phase_playbooks.json`; поле `detail.vault_playbook` (goal, why, techniques) на старте фаз; карточка в Live. HTB команды: `machine_commands.json` + `PlaybookHints`.
 
 #### 6. PDF / отчёт
 
-**Сделано:** секция **Manual follow-up (checklist)** под каждым finding в PDF; executive summary через reporting agent с RAG.
+**Сделано:** секция **Manual follow-up (checklist)** под каждым finding в PDF; executive summary через reporting agent с RAG. Конкретные шаги (payload + CLI) включены в PDF и UI с 2026-08-28.
 
 ---
 

@@ -1,6 +1,14 @@
 /** One-click scan configuration presets for better UX. */
 
-export type ScanPresetId = "quick" | "full" | "waf_safe" | "red";
+export type ScanPresetId =
+  | "quick"
+  | "full"
+  | "full_balanced"
+  | "waf_safe"
+  | "red"
+  | "lab"
+  | "assurance"
+  | "smb";
 
 export interface ScanPreset {
   id: ScanPresetId;
@@ -10,24 +18,33 @@ export interface ScanPreset {
   threats?: string[];
   methodologyAll?: boolean;
   confirmedOnly?: boolean;
+  credential_wordlist?: "top500" | "full";
+  /** Require second role + credentials before start */
+  requireSecondRole?: boolean;
+  /** Extra scan.config keys (time budgets, payload caps, etc.) */
+  config?: Record<string, unknown>;
 }
+
+/** Primary presets shown on New Scan (owner + specialist). Rest → «Ещё пресеты». */
+export const PRIMARY_PRESET_IDS: ScanPresetId[] = ["quick", "full_balanced", "smb"];
 
 export const SCAN_PRESETS: ScanPreset[] = [
   {
     id: "quick",
-    title: "Quick check",
-    description: "Crawl, headers, policy, light fuzz — ~5–15 min",
+    title: "Быстрая проверка",
+    description: "Страницы + заголовки + политика — без тяжёлого fuzz, ~3–8 мин",
     modules: {
-      recon: true,
+      recon: false,
       waf_detect: true,
       crawl: true,
       secrets: true,
+      cache_audit: false,
       security: true,
       policy: true,
       api_checks: false,
       extended: false,
       active: false,
-      fuzz: true,
+      fuzz: false,
       browser: false,
       dir_discovery: false,
       safe_mode: true,
@@ -37,26 +54,70 @@ export const SCAN_PRESETS: ScanPreset[] = [
     methodologyAll: true,
   },
   {
-    id: "full",
-    title: "Full audit",
-    description: "All modules and threat types — thorough, slower",
+    id: "full_balanced",
+    title: "Полный аудит",
+    description: "Рекомендуемый полный прогон: browser, active, fuzz ≤15 мин",
     modules: {
       recon: true,
       dir_discovery: true,
       waf_detect: true,
       crawl: true,
       secrets: true,
+      cache_audit: true,
       security: true,
       policy: true,
       api_checks: true,
       extended: true,
       active: true,
+      credential_brute: true,
+      infra: true,
       fuzz: true,
-      browser: false,
+      browser: true,
+      safe_mode: true,
+      confirmed_only: false,
+    },
+    credential_wordlist: "top500",
+    methodologyAll: true,
+    config: {
+      scan_profile: "balanced",
+      nuclei_early: true,
+      fuzz_max_seconds: 900,
+      active_max_seconds: 600,
+      max_fuzz_payloads_per_param: 40,
+      fuzz_max_endpoints: 20,
+      max_pages_per_scan: 300,
+    },
+  },
+  {
+    id: "full",
+    title: "Full audit",
+    description: "Все модули + browser + Nuclei early — thorough; fuzz timeboxed 20 мин",
+    modules: {
+      recon: true,
+      dir_discovery: true,
+      waf_detect: true,
+      crawl: true,
+      secrets: true,
+      cache_audit: true,
+      security: true,
+      policy: true,
+      api_checks: true,
+      extended: true,
+      active: true,
+      credential_brute: true,
+      infra: true,
+      fuzz: true,
+      browser: true,
       safe_mode: true,
       confirmed_only: false,
     },
     methodologyAll: true,
+    config: {
+      nuclei_early: true,
+      fuzz_max_seconds: 1200,
+      active_max_seconds: 600,
+      max_fuzz_payloads_per_param: 80,
+    },
   },
   {
     id: "waf_safe",
@@ -66,6 +127,7 @@ export const SCAN_PRESETS: ScanPreset[] = [
       recon: true,
       waf_detect: true,
       crawl: true,
+      cache_audit: true,
       security: true,
       policy: true,
       fuzz: true,
@@ -81,28 +143,165 @@ export const SCAN_PRESETS: ScanPreset[] = [
     threats: ["xss", "sqli", "ssrf", "path_traversal", "idor", "cors"],
     methodologyAll: true,
     confirmedOnly: true,
+    config: {
+      nuclei_early: true,
+      fuzz_max_seconds: 600,
+      max_fuzz_payloads_per_param: 40,
+    },
   },
   {
     id: "red",
     title: "Red team DAST",
-    description: "Xalgorix + CyberStrike: OOB, Nuclei, full methodology, active + browser",
+    description: "OOB, Nuclei, active (SQLi/upload), credential_brute on by default — turn off chip to skip login spray",
     modules: {
       recon: true,
       dir_discovery: true,
       waf_detect: true,
       crawl: true,
       secrets: true,
+      cache_audit: true,
       security: true,
       policy: true,
       api_checks: true,
       extended: true,
       active: true,
+      credential_brute: true,
+      infra: true,
+      fuzz: true,
+      browser: true,
+      safe_mode: false,
+      confirmed_only: false,
+      auth_enabled: false,
+    },
+    credential_wordlist: "full",
+    methodologyAll: true,
+    config: {
+      nuclei_early: true,
+      fuzz_max_seconds: 1800,
+      active_max_seconds: 900,
+    },
+  },
+  {
+    id: "lab",
+    title: "Lab / DVWA",
+    description:
+      "Browser + active + seeds уязвимых путей (SQLi/XSS/LFI). Включите Auth (admin/password) и Second role для IDOR",
+    modules: {
+      recon: false,
+      dir_discovery: true,
+      waf_detect: true,
+      crawl: true,
+      secrets: true,
+      cache_audit: false,
+      security: true,
+      policy: true,
+      api_checks: true,
+      extended: true,
+      active: true,
+      credential_brute: true,
+      infra: false,
+      fuzz: true,
+      browser: true,
+      safe_mode: true,
+      confirmed_only: false,
+      auth_enabled: true,
+    },
+    credential_wordlist: "top500",
+    threats: ["xss", "sqli", "path_traversal", "ssrf", "idor", "csrf", "cors", "open_redirect"],
+    methodologyAll: true,
+    config: {
+      scan_profile: "lab",
+      nuclei_early: false,
+      fuzz_max_seconds: 600,
+      active_max_seconds: 480,
+      max_fuzz_payloads_per_param: 60,
+      fuzz_max_endpoints: 25,
+      max_pages_per_scan: 120,
+      crawl_seed_urls: [
+        "/vulnerabilities/sqli/",
+        "/vulnerabilities/sqli_blind/",
+        "/vulnerabilities/xss_r/",
+        "/vulnerabilities/xss_s/",
+        "/vulnerabilities/xss_d/",
+        "/vulnerabilities/fi/",
+        "/vulnerabilities/csrf/",
+        "/vulnerabilities/brute/",
+        "/login.php",
+      ],
+    },
+  },
+  {
+    id: "assurance",
+    title: "Client assurance",
+    description:
+      "Максимальная честность перед клиентом: Browser + OOB + active + 2 роли обязательны. Пустой отчёт ≠ «безопасно»",
+    modules: {
+      recon: true,
+      dir_discovery: true,
+      waf_detect: true,
+      crawl: true,
+      secrets: true,
+      cache_audit: true,
+      security: true,
+      policy: true,
+      api_checks: true,
+      extended: true,
+      active: true,
+      credential_brute: true,
+      infra: false,
+      fuzz: true,
+      browser: true,
+      safe_mode: true,
+      confirmed_only: false,
+      auth_enabled: true,
+    },
+    credential_wordlist: "top500",
+    methodologyAll: true,
+    requireSecondRole: true,
+    config: {
+      scan_profile: "assurance",
+      assurance_mode: true,
+      enable_oob: true,
+      nuclei_early: true,
+      fuzz_max_seconds: 1200,
+      active_max_seconds: 720,
+      max_fuzz_payloads_per_param: 80,
+    },
+  },
+  {
+    id: "smb",
+    title: "Для бизнеса",
+    description:
+      "Срез для владельца сайта: browser + active + malware/CMS. Итог — health и простые шаги",
+    modules: {
+      recon: true,
+      dir_discovery: true,
+      waf_detect: true,
+      crawl: true,
+      secrets: true,
+      cache_audit: true,
+      security: true,
+      policy: true,
+      api_checks: true,
+      extended: true,
+      active: true,
+      credential_brute: true,
+      infra: false,
       fuzz: true,
       browser: true,
       safe_mode: true,
       confirmed_only: false,
       auth_enabled: false,
     },
+    credential_wordlist: "top500",
     methodologyAll: true,
+    config: {
+      scan_profile: "smb",
+      enable_smb_checks: true,
+      enable_oob: true,
+      fuzz_max_seconds: 900,
+      active_max_seconds: 600,
+      max_fuzz_payloads_per_param: 60,
+    },
   },
 ];

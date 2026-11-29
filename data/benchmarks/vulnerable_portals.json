@@ -1,0 +1,621 @@
+{
+  "version": 1,
+  "description": "Known vulnerable and safe reference targets for WEBAUDIT FP/FN validation. Public labs only вЂ” run only against listed URLs.",
+  "default_scan_modules": {
+    "recon": false,
+    "dir_discovery": false,
+    "waf_detect": true,
+    "crawl": true,
+    "secrets": false,
+    "cache_audit": false,
+    "security": true,
+    "policy": true,
+    "api_checks": true,
+    "extended": false,
+    "active": true,
+    "credential_brute": false,
+    "infra": false,
+    "fuzz": true,
+    "browser": false,
+    "safe_mode": true,
+    "confirmed_only": false
+  },
+  "default_threat_types": [
+    "xss",
+    "sqli",
+    "lfi",
+    "path_traversal",
+    "open_redirect",
+    "csrf",
+    "cors"
+  ],
+  "portals": [
+    {
+      "id": "acunetix-testphp",
+      "name": "Acunetix testphp.vulnweb.com",
+      "url": "http://testphp.vulnweb.com/",
+      "kind": "vulnerable",
+      "authorization_note": "Public intentional vulnerability lab maintained for scanner testing.",
+      "reference": "https://www.acunetix.com/vulnerability-scanner/",
+      "tags": [
+        "public",
+        "sqli",
+        "xss",
+        "lfi"
+      ],
+      "scan_modules_override": {
+        "browser": true
+      },
+      "expected_signals": [
+        {
+          "id": "sqli-class",
+          "description": "SQL injection class finding (FN check)",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "sqli"
+              ]
+            },
+            {
+              "title_regex": "sql|sqli|injection"
+            }
+          ]
+        },
+        {
+          "id": "xss-class",
+          "description": "Cross-site scripting class finding (FN check)",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "xss"
+              ]
+            },
+            {
+              "title_regex": "xss|cross-site"
+            }
+          ]
+        },
+        {
+          "id": "crawl-coverage",
+          "description": "Crawler discovered multiple endpoints on the lab app",
+          "min_count": 5,
+          "match_any": [
+            {
+              "category_in": [
+                "path-discovery",
+                "secrets",
+                "hardcoded-secret",
+                "security-headers",
+                "sqli",
+                "xss",
+                "lfi",
+                "path_traversal"
+              ]
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": []
+    },
+    {
+      "id": "altoro-testfire",
+      "name": "Altoro Mutual demo.testfire.net",
+      "url": "http://demo.testfire.net/",
+      "kind": "vulnerable",
+      "insecure_tls": false,
+      "authorization_note": "IBM/Altoro public demo banking app for security training.",
+      "reference": "http://demo.testfire.net/",
+      "tags": [
+        "public",
+        "sqli",
+        "xss",
+        "auth"
+      ],
+      "scan_modules_override": {
+        "browser": false,
+        "secrets": false
+      },
+      "expected_signals": [
+        {
+          "id": "sqli-class",
+          "description": "SQL injection class finding",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "sqli"
+              ]
+            },
+            {
+              "title_regex": "sql|sqli|injection"
+            }
+          ]
+        },
+        {
+          "id": "policy-or-security",
+          "description": "Policy or security misconfiguration signal",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "insecure-cookie",
+                "csrf",
+                "cors",
+                "open_redirect",
+                "clickjacking"
+              ]
+            },
+            {
+              "title_regex": "header|cookie|csrf|cors|redirect|clickjack"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": [],
+      "config": {
+        "active_max_seconds": 180,
+        "fuzz_max_seconds": 240,
+        "enable_nuclei": false,
+        "enable_oob": false
+      }
+    },
+    {
+      "id": "zero-bank",
+      "name": "Zero Bank (zero.webappsecurity.com)",
+      "url": "http://zero.webappsecurity.com/",
+      "kind": "vulnerable",
+      "authorization_note": "Classic training web app (HTTP) for manual and automated testing.",
+      "reference": "http://zero.webappsecurity.com/",
+      "tags": [
+        "public",
+        "sqli",
+        "xss"
+      ],
+      "scan_modules_override": {
+        "browser": true
+      },
+      "expected_signals": [
+        {
+          "id": "sqli-or-xss",
+          "description": "At least one exploitable-class input finding",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "sqli",
+                "xss",
+                "lfi",
+                "path_traversal"
+              ]
+            },
+            {
+              "title_regex": "sql|sqli|xss|injection|traversal|lfi"
+            }
+          ]
+        },
+        {
+          "id": "security-signal",
+          "description": "Security header or cookie issue",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "insecure-cookie",
+                "clickjacking"
+              ]
+            },
+            {
+              "title_regex": "header|cookie|clickjack|hsts|csp"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": []
+    },
+    {
+      "id": "acunetix-testasp",
+      "name": "Acunetix testasp.vulnweb.com",
+      "url": "http://testasp.vulnweb.com/",
+      "kind": "vulnerable",
+      "authorization_note": "Public intentional ASP vulnerability lab (Acunetix).",
+      "reference": "http://testasp.vulnweb.com/",
+      "tags": [
+        "public",
+        "xss",
+        "sqli",
+        "asp"
+      ],
+      "scan_modules_override": {
+        "browser": false,
+        "secrets": false
+      },
+      "expected_signals": [
+        {
+          "id": "xss-or-sqli",
+          "description": "XSS or SQLi class finding on ASP lab",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "xss",
+                "sqli"
+              ]
+            },
+            {
+              "title_regex": "xss|sql|injection|cross-site"
+            }
+          ]
+        },
+        {
+          "id": "security-or-coverage",
+          "description": "Headers/policy or path coverage",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "path-discovery",
+                "clickjacking",
+                "csrf",
+                "insecure-cookie"
+              ]
+            },
+            {
+              "title_regex": "header|clickjack|csrf|path|cookie"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": [],
+      "config": {
+        "active_max_seconds": 180,
+        "fuzz_max_seconds": 240,
+        "enable_nuclei": false,
+        "enable_oob": false
+      }
+    },
+    {
+      "id": "broken-crystals",
+      "name": "Broken Crystals (brokencrystals.com)",
+      "url": "https://brokencrystals.com/",
+      "kind": "vulnerable",
+      "authorization_note": "Public intentional vulnerable jewelry shop (modern Node/React) for scanner testing.",
+      "reference": "https://brokencrystals.com/",
+      "tags": [
+        "public",
+        "modern",
+        "api",
+        "jwt",
+        "xss"
+      ],
+      "optional": true,
+      "scan_modules_override": {
+        "api_checks": true,
+        "secrets": false,
+        "browser": false
+      },
+      "expected_signals": [
+        {
+          "id": "modern-app-signal",
+          "description": "At least one issue on modern SPA/API surface",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "graphql_abuse",
+                "secrets",
+                "hardcoded-secret",
+                "xss",
+                "sqli",
+                "jwt",
+                "cors",
+                "clickjacking"
+              ]
+            },
+            {
+              "title_regex": "graphql|jwt|secret|header|xss|sql|cors|clickjack"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": [],
+      "config": {
+        "active_max_seconds": 180,
+        "fuzz_max_seconds": 240,
+        "enable_nuclei": false,
+        "enable_oob": false
+      }
+    },
+    {
+      "id": "local-dvwa",
+      "name": "DVWA local Docker (127.0.0.1:8088)",
+      "url": "http://127.0.0.1:8088/",
+      "kind": "vulnerable",
+      "authorization_note": "Local Docker vulnerables/web-dvwa вЂ” operator-owned lab.",
+      "reference": "https://github.com/digininja/DVWA",
+      "tags": [
+        "local",
+        "sqli",
+        "xss",
+        "lfi",
+        "csrf"
+      ],
+      "auth": {
+        "name": "dvwa-admin",
+        "username": "admin",
+        "password": "password",
+        "login_url": "http://127.0.0.1:8088/login.php",
+        "verify_url": "http://127.0.0.1:8088/index.php"
+      },
+      "auth_roles": [
+        {
+          "name": "dvwa-admin",
+          "username": "admin",
+          "password": "password",
+          "login_url": "http://127.0.0.1:8088/login.php"
+        },
+        {
+          "name": "dvwa-gordon",
+          "username": "gordonb",
+          "password": "abc123",
+          "login_url": "http://127.0.0.1:8088/login.php"
+        }
+      ],
+      "threat_types": [
+        "xss",
+        "sqli",
+        "lfi",
+        "path_traversal",
+        "idor",
+        "csrf",
+        "cors"
+      ],
+      "scan_modules_override": {
+        "browser": true,
+        "credential_brute": false,
+        "secrets": false
+      },
+      "config": {
+        "active_max_seconds": 300,
+        "fuzz_max_seconds": 300,
+        "max_pages_per_scan": 40,
+        "crawl_seed_urls": [
+          "http://127.0.0.1:8088/vulnerabilities/sqli/",
+          "http://127.0.0.1:8088/vulnerabilities/sqli_blind/",
+          "http://127.0.0.1:8088/vulnerabilities/xss_r/",
+          "http://127.0.0.1:8088/vulnerabilities/xss_s/",
+          "http://127.0.0.1:8088/vulnerabilities/xss_d/",
+          "http://127.0.0.1:8088/vulnerabilities/fi/",
+          "http://127.0.0.1:8088/vulnerabilities/csrf/"
+        ],
+        "enable_nuclei": false,
+        "enable_oob": false
+      },
+      "expected_signals": [
+        {
+          "id": "sqli-class",
+          "description": "SQL injection class finding",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "sqli"
+              ]
+            },
+            {
+              "title_regex": "sql|sqli|injection"
+            }
+          ]
+        },
+        {
+          "id": "xss-class",
+          "description": "XSS class finding (reflected/stored/DOM)",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "xss"
+              ]
+            },
+            {
+              "title_regex": "xss|cross-site|stored|dom"
+            }
+          ]
+        },
+        {
+          "id": "stored-xss",
+          "description": "Stored XSS (guestbook / mtxMessage) finding",
+          "min_count": 1,
+          "match_any": [
+            {
+              "title_regex": "stored|mtxMessage"
+            },
+            {
+              "evidence_attack_type_in": [
+                "stored_xss"
+              ]
+            },
+            {
+              "evidence_regex": "mtxMessage|mtxmessage|stored_xss"
+            }
+          ]
+        },
+        {
+          "id": "dom-xss",
+          "description": "DOM XSS finding (browser sinks)",
+          "min_count": 1,
+          "match_any": [
+            {
+              "title_regex": "DOM XSS|dom"
+            },
+            {
+              "evidence_attack_type_in": [
+                "dom_xss"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "lfi-class",
+          "description": "LFI / path traversal class finding",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "lfi",
+                "path_traversal"
+              ]
+            },
+            {
+              "title_regex": "lfi|traversal|passwd|file inclusion"
+            }
+          ]
+        },
+        {
+          "id": "security-signal",
+          "description": "Security header or cookie issue",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "insecure-cookie",
+                "clickjacking",
+                "csrf"
+              ]
+            },
+            {
+              "title_regex": "header|cookie|clickjack|csrf|hsts|csp"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": []
+    },
+    {
+      "id": "juice-shop-demo",
+      "name": "OWASP Juice Shop (Heroku demo)",
+      "url": "https://juice-shop.herokuapp.com/",
+      "kind": "vulnerable",
+      "authorization_note": "OWASP Juice Shop public demo вЂ” may be slow or unavailable.",
+      "reference": "https://owasp.org/www-project-juice-shop/",
+      "tags": [
+        "public",
+        "modern",
+        "api",
+        "graphql"
+      ],
+      "optional": true,
+      "scan_modules_override": {
+        "api_checks": true,
+        "secrets": false,
+        "browser": false
+      },
+      "expected_signals": [
+        {
+          "id": "modern-app-signal",
+          "description": "At least one issue on modern SPA/API surface",
+          "min_count": 1,
+          "match_any": [
+            {
+              "category_in": [
+                "security-headers",
+                "graphql_abuse",
+                "secrets",
+                "hardcoded-secret",
+                "xss",
+                "sqli",
+                "jwt",
+                "cors"
+              ]
+            },
+            {
+              "title_regex": "graphql|jwt|secret|header|xss|sql"
+            }
+          ]
+        }
+      ],
+      "forbidden_signals": [],
+      "config": {
+        "active_max_seconds": 180,
+        "fuzz_max_seconds": 240,
+        "enable_nuclei": false,
+        "enable_oob": false
+      }
+    },
+    {
+      "id": "example-negative",
+      "name": "example.com (negative control вЂ” FP check)",
+      "url": "https://example.com/",
+      "kind": "safe",
+      "authorization_note": "IANA reserved domain вЂ” should not report exploitation-class vulns.",
+      "reference": "https://www.iana.org/domains/example",
+      "tags": [
+        "negative-control",
+        "fp-check"
+      ],
+      "scan_modules_override": {
+        "dir_discovery": false,
+        "active": false,
+        "fuzz": false,
+        "crawl": true,
+        "security": true,
+        "policy": true
+      },
+      "expected_signals": [],
+      "forbidden_signals": [
+        {
+          "id": "no-exploit-sqli",
+          "description": "False positive: SQLi on example.com",
+          "match": {
+            "category_in": [
+              "sqli"
+            ],
+            "severity_in": [
+              "medium",
+              "high",
+              "critical"
+            ]
+          }
+        },
+        {
+          "id": "no-exploit-xss",
+          "description": "False positive: XSS on example.com",
+          "match": {
+            "category_in": [
+              "xss"
+            ],
+            "severity_in": [
+              "medium",
+              "high",
+              "critical"
+            ]
+          }
+        },
+        {
+          "id": "no-exploit-rce-class",
+          "description": "False positive: LFI/traversal/SSTI on example.com",
+          "match": {
+            "category_in": [
+              "lfi",
+              "path_traversal",
+              "ssti",
+              "ssrf"
+            ],
+            "severity_in": [
+              "medium",
+              "high",
+              "critical"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+

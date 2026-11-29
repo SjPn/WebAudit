@@ -6,34 +6,71 @@
   * {
     @apply border-border;
   }
+  html {
+    scroll-behavior: smooth;
+  }
   body {
     @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01" on, "cv11" on;
+  }
+  ::selection {
+    background: hsl(191 70% 80% / 0.55);
   }
 }
 
 @layer components {
   .page-gradient {
-    @apply bg-background;
-    background-image: radial-gradient(
-      ellipse 80% 50% at 50% -20%,
-      rgba(56, 189, 248, 0.12),
-      transparent
-    );
+    background-color: hsl(210 28% 97%);
+    background-image:
+      radial-gradient(ellipse 70% 45% at 12% -10%, rgba(14, 116, 144, 0.10), transparent 55%),
+      radial-gradient(ellipse 55% 40% at 92% 0%, rgba(45, 212, 191, 0.08), transparent 50%),
+      linear-gradient(180deg, hsl(210 32% 98%) 0%, hsl(210 24% 95%) 100%);
+    min-height: 100vh;
   }
 
   .glass-card {
-    @apply rounded-xl border border-border bg-card shadow-lg;
+    @apply rounded-xl border border-border/90 bg-card shadow-soft;
+  }
+
+  .surface-panel {
+    @apply rounded-xl border border-border/90 bg-card/90 shadow-soft backdrop-blur-sm;
   }
 
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
   }
 
   .nav-link {
-    @apply text-sm text-muted-foreground px-3 py-1.5 rounded-md transition-colors hover:text-foreground;
+    @apply relative text-sm font-medium text-muted-foreground px-3 py-1.5 rounded-lg transition-colors hover:text-foreground hover:bg-muted/70;
   }
 
   .nav-link-active {
-    @apply text-foreground bg-accent;
+    @apply text-accent-foreground bg-accent;
+  }
+
+  .nav-scroll-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .nav-scroll-hide::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .sev-critical {
+    @apply text-red-700 border-red-200 bg-red-50;
+  }
+  .sev-high {
+    @apply text-orange-700 border-orange-200 bg-orange-50;
+  }
+  .sev-medium {
+    @apply text-amber-800 border-amber-200 bg-amber-50;
+  }
+  .sev-low {
+    @apply text-emerald-700 border-emerald-200 bg-emerald-50;
+  }
+  .sev-info {
+    @apply text-slate-600 border-slate-200 bg-slate-50;
   }
 }

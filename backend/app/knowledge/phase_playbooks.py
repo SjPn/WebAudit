@@ -20,6 +20,7 @@ PHASE_ALIASES: dict[str, str] = {
     "security_headers": "security",
     "active": "active_exploit",
     "active_exploit": "active_exploit",
+    "credential_brute": "credential_brute",
     "secrets": "secrets",
     "fuzz": "fuzz",
     "fuzz_verify": "verify",

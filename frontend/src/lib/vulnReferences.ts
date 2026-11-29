@@ -13,17 +13,11 @@ type VulnMeta = {
   poc: VulnLink[];
 };
 
-const GITHUB_EXPLOIT = (q: string) =>
-  `https://github.com/search?q=${encodeURIComponent(q)}&type=repositories&s=updated`;
-
 const GITHUB_CODE_POC = (q: string) =>
   `https://github.com/search?q=${encodeURIComponent(q)}&type=code`;
 
 const EXPLOIT_DB = (q: string) =>
   `https://www.exploit-db.com/search?cve=&q=${encodeURIComponent(q)}`;
-
-const NOMI_POC = (q: string) =>
-  `https://github.com/search?q=${encodeURIComponent(`repo:nomi-sec/PoC-in-GitHub ${q}`)}&type=code`;
 
 const CATALOG: Record<string, VulnMeta> = {
   xss: {
@@ -208,6 +202,28 @@ const CATALOG: Record<string, VulnMeta> = {
     docs: [{ label: "OWASP — Information exposure", href: "https://owasp.org/www-project-top-ten/", group: "docs" }],
     poc: [{ label: "GitTools", href: "https://github.com/internetwache/GitTools", group: "poc" }],
   },
+  "robots-txt": {
+    docs: [
+      {
+        label: "PortSwigger — Information disclosure",
+        href: "https://portswigger.net/web-security/information-disclosure",
+        group: "docs",
+      },
+      {
+        label: "OWASP WSTG (index)",
+        href: "https://owasp.org/www-project-web-security-testing-guide/",
+        group: "docs",
+      },
+    ],
+    poc: [
+      {
+        label: "PayloadsAllTheThings — Discovery",
+        href: "https://github.com/swisskyrepo/PayloadsAllTheThings/tree/master/Discovery",
+        group: "poc",
+      },
+      { label: "GitHub search: robots.txt", href: GITHUB_CODE_POC("robots.txt Disallow admin"), group: "poc" },
+    ],
+  },
   "admin-panel": {
     docs: [{ label: "OWASP — Broken Access Control", href: "https://owasp.org/Top10/A01_2021-Broken_Access_Control/", group: "docs" }],
     poc: [],
@@ -324,16 +340,15 @@ function normalizeCategory(category: string): string {
 function githubExploitLinks(category: string): VulnLink[] {
   const q = category.replace(/_/g, " ");
   return [
-    { label: `GitHub — ${q} exploit repos`, href: GITHUB_EXPLOIT(`${q} exploit poc`), group: "exploits" },
     { label: `GitHub — ${q} PoC code`, href: GITHUB_CODE_POC(`${q} poc`), group: "exploits" },
-    { label: `GitHub — nomi-sec PoC collection`, href: NOMI_POC(q), group: "exploits" },
     { label: `Exploit-DB — ${q}`, href: EXPLOIT_DB(q), group: "exploits" },
-    {
-      label: "Awesome POC",
-      href: "https://github.com/Correia-jpv/fucking-awesome-poc",
-      group: "exploits",
-    },
   ];
+}
+
+/** Up to 3 reference links for optional «Справка» block (no GitHub search spam). */
+export function primaryReferenceLinks(finding: Finding): VulnLink[] {
+  const refs = getVulnReferences(finding);
+  return [...refs.docs.slice(0, 2), ...refs.poc.slice(0, 1)];
 }
 
 function parseEvidence(finding: Finding): {

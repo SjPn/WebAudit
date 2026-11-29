@@ -24,6 +24,26 @@ async def nuclei_scan(url: str) -> dict:
     return result
 
 
+async def msf_auxiliary_http(host: str) -> dict:
+    host = host if "://" not in host else (urlparse(host).hostname or host)
+    script = (
+        f"use auxiliary/scanner/http/http_version; set RHOSTS {host}; run; "
+        f"use auxiliary/scanner/http/http_header; set RHOSTS {host}; run; exit"
+    )
+    cmd = f"msfconsole -q -x {script!r} 2>&1 | tail -100"
+    result = await sandbox_exec(cmd)
+    result["tool"] = "metasploit"
+    return result
+
+
+async def crackmapexec_smb(host: str) -> dict:
+    host = host if "://" not in host else (urlparse(host).hostname or host)
+    cmd = f"crackmapexec smb {host} 2>&1 | head -40"
+    result = await sandbox_exec(cmd)
+    result["tool"] = "crackmapexec"
+    return result
+
+
 async def ffuf_dirs(url: str) -> dict:
     base = url.rstrip("/")
     cmd = (

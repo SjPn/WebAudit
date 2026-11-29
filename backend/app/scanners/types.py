@@ -12,3 +12,4 @@ class ScanFinding:
     evidence: dict = field(default_factory=dict)
     reproduction_steps: list[str] = field(default_factory=list)
     confirmed: bool = True
+    diagnostic: bool = False

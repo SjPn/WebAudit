@@ -32,14 +32,16 @@ WEBAUDIT combines web crawling, Playwright browser automation, multi-vector fuzz
 
 | Document | Description |
 |----------|-------------|
+| [docs/CAPABILITIES.md](docs/CAPABILITIES.md) | **Что умеет портал** — задачи, модули, отчёты (RU) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, schema, API routes |
 | [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) | **Current project snapshot** (for devs & agents) |
-| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Ollama, ports, common fixes |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Ollama, ports, TLS/coverage and common fixes |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones and backlog |
 | [docs/COMPARISON_CYBERSTRIKE_CAI.md](docs/COMPARISON_CYBERSTRIKE_CAI.md) | Gap analysis vs CyberStrike & CAI |
 | [docs/INTEGRATION_MATRIX.md](docs/INTEGRATION_MATRIX.md) | Xalgorix + CyberStrike + CAI → WEBAUDIT mapping |
 | [docs/RED_TEAM.md](docs/RED_TEAM.md) | Red tab: Autonomous Phase A, AI agent, sandbox |
 | [docs/CREDENTIAL_SPRAY.md](docs/CREDENTIAL_SPRAY.md) | Wordlist login spray + username enumeration |
+| [docs/INFRA_DOCKER.md](docs/INFRA_DOCKER.md) | **When Docker/Kali is required** (infra module, Red preset) |
 | [red/README.md](red/README.md) | **WEBAUDIT-Red** — embedded module (`/api/v1/red`, UI `/red`) |
 | [AGENTS.md](AGENTS.md) | Guidelines for AI assistants in this repo |
 
@@ -93,6 +95,7 @@ Copy `.env.example` to `.env`:
 | `OLLAMA_MAX_FINDINGS` | Max findings per scan sent to LLM (default `4`) |
 | `OPENAI_API_KEY` | OpenAI API key when `AI_PROVIDER=openai` |
 | `SAFE_MODE_DEFAULT` | Limits aggressive payloads |
+| `HTTP_VERIFY_TLS` | Verifies target certificates (default `true`; disable only for authorized broken-chain targets) |
 | `DISCORD_WEBHOOK` | Optional alerts for confirmed high/critical findings |
 | `NEXT_PUBLIC_API_URL` | Frontend → backend URL (default `http://localhost:8000`) |
 | `CREDENTIAL_USERNAMES_PATH` | Local file, one login per line (e.g. `E:/user.txt`) |
@@ -121,9 +124,9 @@ Check readiness: `GET http://localhost:8000/api/v1/ai/health`
 
 1. **Add target** to allowlist (domain + base URL)
 2. **Acknowledge authorization** (`POST /api/v1/auth/acknowledge/{target_id}`)
-3. **Start scan** — quick scan or full methodology phases
+3. **Start scan** — quick scan or full methodology phases; preflight stops unreachable targets instead of claiming `secure`
 4. **Monitor** live events and phase progress; pause/resume if needed
-5. **Review findings** — global `/findings` or per-scan
+5. **Review findings** — global `/findings` or per-scan; open finding card → **Ручная проверка** (конкретные шаги + METHODOLOGY); use Live coverage counters to distinguish “no findings” from “nothing was reachable”
 6. **Run AI analysis** — background job with progress in AI tab
 7. **Export** HTML, PDF, or SARIF (re-download PDF after AI for full AI section)
 8. **Red** (optional): `/red` → autonomous engagement on authorized targets
@@ -139,6 +142,7 @@ Check readiness: `GET http://localhost:8000/api/v1/ai/health`
 | POST | `/api/v1/scans/{id}/resume` | Resume scan |
 | GET | `/api/v1/scans/{id}/events` | Live activity feed |
 | GET | `/api/v1/findings` | Global findings list |
+| GET | `/api/v1/findings/{id}/manual-followup` | Concrete verification steps + METHODOLOGY checklist |
 | GET | `/api/v1/ai/health` | AI / Ollama readiness |
 | POST | `/api/v1/ai/scans/{id}/analyze` | Start AI analysis (background) |
 | GET | `/api/v1/ai/scans/{id}/analyze/status` | AI job progress |

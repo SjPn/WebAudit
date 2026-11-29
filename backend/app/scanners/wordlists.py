@@ -51,13 +51,17 @@ def build_credential_pairs(
     """Cartesian product with caps: users first, passwords in file order."""
     pairs: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    for user in usernames[:max_usernames]:
-        for password in passwords[:max_passwords_per_user]:
+    user_cap = max_usernames if max_usernames > 0 else len(usernames)
+    pw_cap = max_passwords_per_user if max_passwords_per_user > 0 else len(passwords)
+    total_cap = max_total if max_total > 0 else len(usernames) * len(passwords) + 1
+
+    for user in usernames[:user_cap]:
+        for password in passwords[:pw_cap]:
             key = (user, password)
             if key in seen:
                 continue
             seen.add(key)
             pairs.append(key)
-            if len(pairs) >= max_total:
+            if len(pairs) >= total_cap:
                 return pairs
     return pairs

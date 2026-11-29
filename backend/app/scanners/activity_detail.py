@@ -7,6 +7,7 @@ from typing import Any
 from app.scanners.types import ScanFinding
 
 VERDICTS = frozenset({"secure", "vulnerable", "inconclusive", "info"})
+RESULT_ROLES = frozenset({"summary", "progress", "probe", "finding"})
 
 
 def activity_detail(
@@ -23,9 +24,17 @@ def activity_detail(
     response_summary: str | None = None,
     reproduction: list[str] | None = None,
     result: dict[str, Any] | None = None,
+    result_role: str | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Build a consistent `detail` object for ScanEvent rows."""
+    """Build a consistent `detail` object for ScanEvent rows.
+
+    result_role:
+      - summary — итог всей фазы модуля (после «завершён»)
+      - progress — план/прогресс шага (fuzz по параметру, старт фазы)
+      - probe — одна точечная проверка (путь, заголовок)
+      - finding — сводка по одной находке
+    """
     v = verdict if verdict in VERDICTS else "info"
     payload: dict[str, Any] = {
         "module": module,
@@ -112,6 +121,7 @@ def activity_from_finding(
             "confirmed": sf.confirmed,
             "evidence": ev,
         },
+        result_role="finding",
     )
 
 

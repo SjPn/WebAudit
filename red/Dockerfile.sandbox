@@ -1,21 +1,39 @@
-# Kali-based tool sandbox for WEBAUDIT-Red (isolated execution only)
+# Kali-based tool sandbox for WEBAUDIT-Red / infra module
 FROM kalilinux/kali-rolling
 
 ENV DEBIAN_FRONTEND=noninteractive
+ARG NUCLEI_VERSION=3.3.8
 
+# Core tools (single layer — reliable on flaky mirrors)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nmap \
     ffuf \
     curl \
+    wget \
+    unzip \
     ca-certificates \
+    sqlmap \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
 
-# Nuclei (optional — skip if install fails in air-gapped builds)
-RUN curl -fsSL https://api.github.com/repos/projectdiscovery/nuclei/releases/latest \
-    | grep browser_download_url | grep linux_amd64.zip | cut -d '"' -f 4 \
-    | xargs -I {} sh -c 'curl -fsSL {} -o /tmp/n.zip && unzip -q /tmp/n.zip -d /usr/local/bin nuclei && chmod +x /usr/local/bin/nuclei' \
-  || echo "nuclei install skipped"
+# Metasploit — large; optional if mirror fails
+RUN apt-get update && apt-get install -y --no-install-recommends metasploit-framework \
+  && apt-get clean && rm -rf /var/lib/apt/lists/* \
+  || echo "metasploit-framework install skipped"
 
-# Keep container alive for docker exec
+# AD/SMB — crackmapexec apt or pip netexec
+RUN apt-get update && apt-get install -y --no-install-recommends crackmapexec \
+  && apt-get clean && rm -rf /var/lib/apt/lists/* \
+  || (pip3 install netexec --break-system-packages 2>/dev/null || true)
+
+# Nuclei binary (not in all Kali mirrors)
+RUN wget -q "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip" \
+      -O /tmp/nuclei.zip \
+    && unzip -o /tmp/nuclei.zip nuclei -d /usr/local/bin \
+    && chmod +x /usr/local/bin/nuclei \
+    && rm -f /tmp/nuclei.zip \
+    && nuclei -version
+
+RUN nuclei -update-templates -silent 2>/dev/null || true
+
 CMD ["sleep", "infinity"]

@@ -12,7 +12,7 @@ def test_reflection_detection():
     response.text = 'hello <script>alert(1)</script> world'
 
     anomalies = detect_anomalies(baseline, response, 120, "<script>alert(1)</script>")
-    assert any(a["type"] == "reflection" for a in anomalies)
+    assert any(a["type"] in ("reflection", "xss_reflection") for a in anomalies)
 
 
 def test_status_code_anomaly():

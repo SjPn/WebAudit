@@ -5,10 +5,21 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.infra import recon_tools
+from app.infra.bridge import sandbox_exec
 from app.storage.models import Endpoint, Finding
 
 
-def register_scan_tools(router, db: AsyncSession, scan_id: str) -> None:
+def register_scan_tools(
+    router,
+    db: AsyncSession,
+    scan_id: str,
+    *,
+    target_url: str | None = None,
+) -> None:
+    settings = get_settings()
+
     async def list_endpoints() -> list[dict]:
         rows = (
             await db.execute(select(Endpoint).where(Endpoint.scan_id == scan_id).limit(50))
@@ -91,3 +102,21 @@ def register_scan_tools(router, db: AsyncSession, scan_id: str) -> None:
     router.register("prioritize_findings", prioritize_findings)
     router.register("suggest_payloads", suggest_payloads)
     router.register("generate_poc_request", generate_poc_request)
+
+    if not (settings.infra_sandbox_enabled and settings.infra_ai_tools_enabled):
+        return
+
+    base = target_url or ""
+
+    async def _sandbox_exec(command: str) -> dict:
+        return await sandbox_exec(command)
+
+    async def _nmap_scan(target: str | None = None) -> dict:
+        return await recon_tools.nmap_scan(target or base)
+
+    async def _nuclei_scan(url: str | None = None) -> dict:
+        return await recon_tools.nuclei_scan(url or base)
+
+    router.register("sandbox_exec", _sandbox_exec)
+    router.register("nmap_scan", _nmap_scan)
+    router.register("nuclei_scan", _nuclei_scan)

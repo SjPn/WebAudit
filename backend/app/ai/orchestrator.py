@@ -14,7 +14,7 @@ from app.ai.guardrails import sanitize_scan_instruction
 from app.ai.memory import MemoryEngine
 from app.ai.providers import get_llm_provider, get_rag_llm_provider
 from app.ai.tool_handlers import register_scan_tools
-from app.ai.tools import ToolRouter
+from app.ai.tools import INFRA_TOOLS, ToolRouter
 from app.config import get_settings
 from app.logging_config import get_logger
 from app.storage.models import AINote
@@ -25,14 +25,19 @@ logger = get_logger(__name__)
 
 
 class AgentOrchestrator:
-    def __init__(self, db: AsyncSession, scan_id: str) -> None:
+    def __init__(self, db: AsyncSession, scan_id: str, *, target_url: str | None = None) -> None:
         self.db = db
         self.scan_id = scan_id
         self.llm = get_llm_provider()
         self.rag_llm = get_rag_llm_provider()
         self.memory = MemoryEngine()
-        self.tools = ToolRouter()
-        register_scan_tools(self.tools, db, scan_id)
+        extra = (
+            INFRA_TOOLS
+            if settings.infra_sandbox_enabled and settings.infra_ai_tools_enabled
+            else frozenset()
+        )
+        self.tools = ToolRouter(extra_tools=extra)
+        register_scan_tools(self.tools, db, scan_id, target_url=target_url)
         self.planner = PlannerAgent(self.llm, self.memory)
         self.recon = ReconAgent(self.llm, self.memory)
         self.vuln = VulnerabilityAgent(self.rag_llm, self.memory)

@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Upload, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, type ScanOptions } from "@/lib/api";
+import { InfraToolsPanel } from "@/components/scan/InfraToolsPanel";
 import { cn } from "@/lib/utils";
 
 interface Props {
   scanId: string;
+  scanOptions: ScanOptions | null;
   onUpdated: () => void;
 }
 
-export function ScanExtrasPanel({ scanId, onUpdated }: Props) {
+export function ScanExtrasPanel({ scanId, scanOptions, onUpdated }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [harLoading, setHarLoading] = useState(false);
@@ -66,7 +68,7 @@ export function ScanExtrasPanel({ scanId, onUpdated }: Props) {
         <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <div className="grid gap-3 border-t border-border/50 px-3 py-2 sm:grid-cols-2">
+        <div className="grid gap-3 border-t border-border/50 px-3 py-2 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <p className="mb-1 flex items-center gap-1 font-medium text-foreground">
               <Users className="h-3 w-3" /> Session context
@@ -105,6 +107,13 @@ export function ScanExtrasPanel({ scanId, onUpdated }: Props) {
             >
               {harLoading ? "Importing…" : "Upload HAR"}
             </Button>
+          </div>
+          <div>
+            <InfraToolsPanel
+              scanId={scanId}
+              scanOptions={scanOptions}
+              onScanEventLogged={onUpdated}
+            />
           </div>
         </div>
       )}

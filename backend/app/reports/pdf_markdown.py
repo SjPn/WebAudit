@@ -7,15 +7,18 @@ import re
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, Spacer
 
+from app.reports.pdf_fonts import register_pdf_fonts
+
 
 def escape_xml(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def md_inline_to_html(text: str) -> str:
+def md_inline_to_html(text: str, mono: str | None = None) -> str:
     text = escape_xml(text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-    text = re.sub(r"`([^`]+)`", r"<font face='Courier'>\1</font>", text)
+    face = mono or "Courier"
+    text = re.sub(r"`([^`]+)`", rf"<font face='{face}'>\1</font>", text)
     return text
 
 
@@ -32,6 +35,7 @@ def normalize_markdown_text(text: str) -> str:
 
 def markdown_to_flowables(text: str, styles) -> list:
     """Parse markdown-lite content into Paragraph / Spacer flowables."""
+    regular, _, mono = register_pdf_fonts()
     text = normalize_markdown_text(text)
     if not text:
         return []
@@ -39,6 +43,7 @@ def markdown_to_flowables(text: str, styles) -> list:
     body = ParagraphStyle(
         "MdBody",
         parent=styles["Normal"],
+        fontName=regular,
         fontSize=10,
         leading=14,
         spaceAfter=8,
@@ -77,13 +82,13 @@ def markdown_to_flowables(text: str, styles) -> list:
             continue
 
         if line.startswith("### "):
-            flowables.append(Paragraph(md_inline_to_html(line[4:].strip()), h3))
+            flowables.append(Paragraph(md_inline_to_html(line[4:].strip(), mono), h3))
             continue
         if line.startswith("## "):
-            flowables.append(Paragraph(md_inline_to_html(line[3:].strip()), h2))
+            flowables.append(Paragraph(md_inline_to_html(line[3:].strip(), mono), h2))
             continue
         if line.startswith("# "):
-            flowables.append(Paragraph(md_inline_to_html(line[2:].strip()), h2))
+            flowables.append(Paragraph(md_inline_to_html(line[2:].strip(), mono), h2))
             continue
 
         if re.match(r"^\d+\.\s+", line):
@@ -95,7 +100,7 @@ def markdown_to_flowables(text: str, styles) -> list:
                 items.append(re.sub(r"^\d+\.\s+", "", nxt))
                 i += 1
             for item in items:
-                flowables.append(Paragraph(f"• {md_inline_to_html(item)}", list_style))
+                flowables.append(Paragraph(f"• {md_inline_to_html(item, mono)}", list_style))
             continue
 
         if line.startswith(("- ", "* ", "• ")):
@@ -107,7 +112,7 @@ def markdown_to_flowables(text: str, styles) -> list:
                 items.append(nxt[2:].strip())
                 i += 1
             for item in items:
-                flowables.append(Paragraph(f"• {md_inline_to_html(item)}", list_style))
+                flowables.append(Paragraph(f"• {md_inline_to_html(item, mono)}", list_style))
             continue
 
         para_parts = [line]
@@ -122,6 +127,6 @@ def markdown_to_flowables(text: str, styles) -> list:
             i += 1
         paragraph = " ".join(para_parts)
         if paragraph:
-            flowables.append(Paragraph(md_inline_to_html(paragraph), body))
+            flowables.append(Paragraph(md_inline_to_html(paragraph, mono), body))
 
     return flowables

@@ -1,16 +1,16 @@
 """Target management API."""
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas import TargetCreate, TargetResponse, TargetUpdate
+from app.api.schemas import TargetBulkDeleteRequest, TargetCreate, TargetResponse, TargetUpdate
 from app.api.target_service import get_or_create_target
 from app.api.url_helpers import parse_target_url
 from app.auth.audit import AuditService
 from app.auth.scope import ScopeEnforcer
 from app.storage.database import get_db
-from app.storage.models import Target
+from app.storage.models import Scan, Target
 
 router = APIRouter(prefix="/targets", tags=["targets"])
 
@@ -19,7 +19,6 @@ def _resolve_target_fields(data: TargetCreate) -> tuple[str, str]:
     if data.url:
         return parse_target_url(data.url)
     if data.domain and data.base_url:
-        from app.auth.scope import ScopeEnforcer
         domain = ScopeEnforcer.normalize_domain(data.domain)
         base_url = data.base_url.rstrip("/")
         if not base_url.startswith(("http://", "https://")):
@@ -29,8 +28,14 @@ def _resolve_target_fields(data: TargetCreate) -> tuple[str, str]:
 
 
 @router.get("", response_model=list[TargetResponse])
-async def list_targets(db: AsyncSession = Depends(get_db)) -> list[Target]:
-    result = await db.execute(select(Target).order_by(Target.created_at.desc()))
+async def list_targets(
+    authorized_only: bool = Query(False, description="Only targets marked authorized"),
+    db: AsyncSession = Depends(get_db),
+) -> list[Target]:
+    q = select(Target).order_by(Target.created_at.desc())
+    if authorized_only:
+        q = q.where(Target.authorized.is_(True))
+    result = await db.execute(q)
     return list(result.scalars().all())
 
 
@@ -80,3 +85,33 @@ async def delete_target(target_id: str, db: AsyncSession = Depends(get_db)) -> N
         raise HTTPException(404, "Target not found")
     await db.delete(target)
     await AuditService(db).log("target_deleted", target_id=target_id)
+
+
+@router.post("/bulk-delete")
+async def bulk_delete_targets(
+    data: TargetBulkDeleteRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int]:
+    """Delete test/junk targets. Default: unauthorized targets with no scans."""
+    q = select(Target)
+    if data.ids:
+        q = q.where(Target.id.in_(data.ids))
+    if data.unauthorized_only:
+        q = q.where(Target.authorized.is_(False))
+    result = await db.execute(q)
+    targets = list(result.scalars().all())
+    deleted = 0
+    skipped = 0
+    for target in targets:
+        if data.without_scans_only:
+            scan_count = await db.scalar(
+                select(func.count()).select_from(Scan).where(Scan.target_id == target.id)
+            )
+            if scan_count and scan_count > 0:
+                skipped += 1
+                continue
+        await db.delete(target)
+        deleted += 1
+    if deleted:
+        await AuditService(db).log("targets_bulk_deleted", details={"deleted": deleted, "skipped": skipped})
+    return {"deleted": deleted, "skipped": skipped}

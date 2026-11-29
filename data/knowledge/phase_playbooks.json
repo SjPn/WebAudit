@@ -7,7 +7,8 @@
       "crt.sh subdomains",
       "robots.txt, sitemap",
       "technology stack"
-    ]
+    ],
+    "after_scan_ru": "Сверьте найденные поддомены и технологии с вашим CMDB. Лишние хосты в DNS — кандидаты на вывод из production или закрытие."
   },
   "waf_detect": {
     "goal": "Определить WAF/CDN и ограничения фильтрации.",
@@ -29,10 +30,26 @@
     "why": "Конфигурационные баги не требуют injection.",
     "techniques": ["security headers", "CORS", "cookie flags", "policy checks"]
   },
+  "credential_brute": {
+    "goal": "Проверить формы входа перебором логинов и паролей из wordlists.",
+    "why": "Слабые/дефолтные учётки — частая критичная находка; модуль отделён от SQLi/upload.",
+    "techniques": [
+      "top-500 или полный passwords.txt (настройка при создании скана)",
+      "enum usernames (WP REST, ?author=)",
+      "admin login discovery",
+      "baseline сравнение ответа при неуспешном логине"
+    ],
+    "after_scan_ru": "При успешном входе — немедленно сменить пароль, включить MFA, проверить логи за последние 30 дней. При неуспехе, но без rate limit — всё равно внедрите ограничение попыток."
+  },
   "active_exploit": {
-    "goal": "Проверить логин, spray, active SQLi с доказательством.",
-    "why": "Автоматизирует то, что на HTB делают после recon.",
-    "techniques": ["login spray", "username enum", "active SQLi probes"]
+    "goal": "Активные проверки с доказательством: SQLi, upload, обходы — без перебора паролей.",
+    "why": "Отдельно от credential_brute: ищет логические и injection-баги на уже найденных точках входа.",
+    "techniques": [
+      "active SQLi с подтверждением",
+      "опасные upload/endpoints",
+      "обходы авторизации на API"
+    ],
+    "after_scan_ru": "Подтверждённые injection/upload — исправляйте в первую очередь (hotfix). Перебор паролей смотрите в находках категории credential / weak-credentials."
   },
   "secrets": {
     "goal": "Найти .env, .git, backups, swagger, утечки в ответах.",
@@ -47,7 +64,8 @@
       "отражение/ошибки SQL",
       "SSRF только без safe_mode",
       "time-based при full scan"
-    ]
+    ],
+    "after_scan_ru": "Откройте каждую находку fuzz: в карточке есть «Чем грозит» и пошаговое исправление. Ложные срабатывания помечайте false positive после ручной проверки."
   },
   "verify": {
     "goal": "Повторить подозрительные находки для подтверждения.",

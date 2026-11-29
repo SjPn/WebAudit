@@ -3,14 +3,17 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import asyncio
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import ai, auth, findings, red_team, scans, targets
+from app.api.routers import ai, auth, benchmarks, findings, infra, product, red_team, scans, smb, targets
 from app.red_bootstrap import _RED_PKG
 from app.config import get_settings
 from app.logging_config import get_logger, setup_logging
-from app.storage.database import init_db
+from app.storage.database import init_db, async_session
+from app.scans.watchdog import reconcile_stale_scans
 
 settings = get_settings()
 logger = get_logger(__name__)
@@ -22,6 +25,29 @@ async def lifespan(app: FastAPI):
     for d in (settings.screenshots_dir, settings.reports_dir, settings.har_dir, settings.wordlists_dir):
         Path(d).mkdir(parents=True, exist_ok=True)
     await init_db()
+    async with async_session() as db:
+        n = await reconcile_stale_scans(db)
+        if n:
+            logger.info("scan_watchdog_startup", reconciled=n)
+
+    async def _watchdog_loop() -> None:
+        while True:
+            await asyncio.sleep(1800)
+            try:
+                async with async_session() as db:
+                    count = await reconcile_stale_scans(db)
+                    if count:
+                        logger.info("scan_watchdog", reconciled=count)
+            except Exception as exc:
+                logger.warning("scan_watchdog_error", error=str(exc))
+            try:
+                from app.scans.smb_monitor import run_due_smb_monitors
+
+                await run_due_smb_monitors()
+            except Exception as exc:
+                logger.warning("smb_monitor_error", error=str(exc))
+
+    watchdog_task = asyncio.create_task(_watchdog_loop())
     if _RED_PKG.is_dir():
         try:
             from webaudit_red.config import get_settings as get_red_settings
@@ -47,7 +73,10 @@ async def lifespan(app: FastAPI):
             "ai_provider_disabled",
             hint="Set AI_PROVIDER=ollama or openai in .env and restart",
         )
-    yield
+    try:
+        yield
+    finally:
+        watchdog_task.cancel()
 
 
 app = FastAPI(
@@ -78,9 +107,13 @@ prefix = settings.api_prefix
 app.include_router(auth.router, prefix=prefix)
 app.include_router(targets.router, prefix=prefix)
 app.include_router(scans.router, prefix=prefix)
+app.include_router(infra.router, prefix=prefix)
 app.include_router(findings.router, prefix=prefix)
+app.include_router(benchmarks.router, prefix=prefix)
 app.include_router(ai.router, prefix=prefix)
 app.include_router(red_team.router, prefix=prefix)
+app.include_router(smb.router, prefix=prefix)
+app.include_router(product.router, prefix=prefix)
 
 
 @app.get("/api/v1/health")

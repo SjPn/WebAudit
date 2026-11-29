@@ -6,6 +6,12 @@ from typing import Any
 from urllib.parse import urljoin
 
 from app.scanners.activity_detail import activity_detail
+from app.scanners.exposed_content import (
+    find_credential_assignments,
+    merge_exposed_content,
+    validate_exposed_response,
+)
+from app.scanners.graphql_validate import confirm_graphql_endpoint
 from app.logging_config import get_logger
 from app.payloads.patterns import SecretPatterns
 from app.scanners.http_client import ScopedHttpClient
@@ -23,6 +29,8 @@ class SecretFinding:
     category: str
     description: str
     evidence: dict = field(default_factory=dict)
+    confirmed: bool = True
+    reproduction_steps: list[str] = field(default_factory=list)
 
 
 class SecretScanner:
@@ -40,6 +48,34 @@ class SecretScanner:
 
     async def scan(self) -> list[SecretFinding]:
         findings: list[SecretFinding] = []
+        baseline_body = ""
+        try:
+            baseline_resp = await self.http.get(self.base_url)
+            baseline_body = baseline_resp.text or ""
+            credential_assignments = find_credential_assignments(baseline_body)
+            for assignment in credential_assignments:
+                findings.append(
+                    SecretFinding(
+                        title=f"Public credential-like assignment: {assignment['key']}",
+                        url=self.base_url,
+                        severity="high",
+                        category="hardcoded-secret",
+                        description=(
+                            "A public HTML/JSON response contains a secret-looking assignment. "
+                            "The value is masked in the finding evidence."
+                        ),
+                        evidence={
+                            "attack_type": "public_credential_assignment",
+                            "url": self.base_url,
+                            **assignment,
+                            "confirmed": False,
+                        },
+                        confirmed=False,
+                        reproduction_steps=[f"GET {self.base_url}"],
+                    )
+                )
+        except Exception:
+            pass
 
         from app.payloads.wordlist_loader import load_admin_paths, load_sensitive_paths
 
@@ -73,7 +109,8 @@ class SecretScanner:
                         severity=cf["severity"],
                         category="hardcoded-secret",
                         description=f"Pattern '{cf['type']}' found in page content",
-                        evidence=cf,
+                        evidence={**cf, "attack_type": "content_secret", "confirmed": True},
+                        confirmed=True,
                     )
                 )
         except Exception as e:
@@ -103,7 +140,8 @@ class SecretScanner:
             reasoning=reasoning,
             request_summary=f"GET {url}",
             response_summary=f"HTTP {status}" if status is not None else "request failed",
-            result=extra or {},
+            result={"kind": "secrets", "path": path, **(extra or {})},
+            result_role="probe",
         )
         await self.on_probe(detail)
 
@@ -111,31 +149,117 @@ class SecretScanner:
         try:
             resp = await self.http.get(url)
             if resp.status_code == 200:
-                severity = "critical" if ".env" in path or ".git" in path else "high"
-                category = "env-exposure" if ".env" in path else "git-exposure" if ".git" in path else "backup-file"
+                p = (path or "").lower().strip()
+                is_graphql = p.endswith("/graphql") or p == "/graphql" or p.endswith("/graphiql") or p == "/graphiql"
+
+                if is_graphql:
+                    if not await confirm_graphql_endpoint(self.http, url):
+                        await self._emit_probe(
+                            path=path,
+                            url=url,
+                            status=resp.status_code,
+                            verdict="info",
+                            reasoning=(
+                                "Путь доступен (HTTP 200), но handshake не вернул GraphQL JSON "
+                                "— finding не создаётся."
+                            ),
+                            extra={},
+                        )
+                        return None
+
+                is_robots = p.endswith("/robots.txt") or p == "robots.txt" or p == "/robots.txt"
+                is_benign_metadata = p.endswith(
+                    ("/sitemap.xml", "/security.txt", "/.gitignore", "/package.json", "/yarn.lock", "/composer.json")
+                )
+                if is_benign_metadata and not is_robots:
+                    await self._emit_probe(
+                        path=path,
+                        url=url,
+                        status=resp.status_code,
+                        verdict="info",
+                        reasoning="Публичный metadata-файл доступен; это не считается утечкой сам по себе.",
+                    )
+                    return None
+
+                confirmation = validate_exposed_response(
+                    path,
+                    resp.content,
+                    status=resp.status_code,
+                    content_type=resp.headers.get("content-type", ""),
+                    content_disposition=resp.headers.get("content-disposition", ""),
+                    baseline_body=baseline_body,
+                )
+                if not is_robots and not confirmation["confirmed"]:
+                    await self._emit_probe(
+                        path=path,
+                        url=url,
+                        status=resp.status_code,
+                        verdict="info",
+                        reasoning=(
+                            "HTTP 200 получен, но содержимое не подтверждает утечку "
+                            f"({confirmation['confirmation']}); finding не создаётся."
+                        ),
+                        extra={"confirmation": confirmation["confirmation"]},
+                    )
+                    return None
+                severity = (
+                    "critical"
+                    if ".env" in p or ".git" in p
+                    else ("high" if confirmation["confirmation"] == "source-map-json" else ("info" if is_robots else "high"))
+                )
+                category = (
+                    "env-exposure"
+                    if ".env" in p
+                    else (
+                        "git-exposure"
+                        if ".git" in p
+                        else (
+                            "source-map-exposure"
+                            if confirmation["confirmation"] == "source-map-json"
+                            else ("robots-txt" if is_robots else "backup-file")
+                        )
+                    )
+                )
                 content_secrets = SecretPatterns.scan_content(resp.text[:10000])
                 await self._emit_probe(
                     path=path,
                     url=url,
                     status=resp.status_code,
-                    verdict="vulnerable",
+                    verdict="info" if is_robots else "vulnerable",
                     reasoning=(
-                        f"Path {path} returned HTTP 200 — config/backup files must not be public."
+                        f"robots.txt доступен (HTTP 200) — это нормально, но может раскрывать скрытые пути."
+                        if is_robots
+                        else f"Path {path} returned HTTP 200 — config/backup files must not be public."
                     ),
                     extra={"content_secrets": content_secrets, "content_length": len(resp.text)},
+                )
+                body_evidence = merge_exposed_content(
+                    {
+                        "attack_type": "robots_txt" if is_robots else "secrets_path",
+                        "path": path,
+                        "url": url,
+                        "status": resp.status_code,
+                        "content_secrets": content_secrets,
+                        **confirmation,
+                        "confirmed": True,
+                    },
+                    resp.text,
+                    path=path,
                 )
                 return SecretFinding(
                     title=f"Sensitive path accessible: {path}",
                     url=url,
                     severity=severity,
                     category=category,
-                    description=f"HTTP {resp.status_code} - sensitive resource may be exposed",
-                    evidence={
-                        "status": resp.status_code,
-                        "content_length": len(resp.text),
-                        "content_secrets": content_secrets,
-                        "preview": resp.text[:200],
-                    },
+                    description=(
+                        "robots.txt доступен (HTTP 200). Обычно это не уязвимость, но проверьте, "
+                        "не перечисляет ли он чувствительные/админ пути."
+                        if is_robots
+                        else f"HTTP {resp.status_code} - sensitive resource may be exposed"
+                    ),
+                    evidence=body_evidence,
+                    confirmed=True,
+                    reproduction_steps=[f"GET {url}"],
                 )
             await self._emit_probe(
                 path=path,
@@ -158,24 +282,42 @@ class SecretScanner:
         try:
             resp = await self.http.get(url)
             if resp.status_code in (200, 401, 403):
-                if resp.status_code == 200 and any(
-                    w in resp.text.lower() for w in ("login", "password", "admin", "dashboard")
-                ):
-                    await self._emit_probe(
-                        path=url,
-                        url=url,
-                        status=resp.status_code,
-                        verdict="info",
-                        reasoning="Admin/login surface reachable — note for credential testing, not always a vuln.",
+                if resp.status_code == 200:
+                    ct = (resp.headers.get("content-type", "") if hasattr(resp, "headers") else "") or ""
+                    text = (resp.text or "")
+                    low = text.lower()
+                    # Reduce false positives: require HTML login form hints, not just keywords.
+                    looks_like_html = "html" in ct.lower() or "<html" in low or "<form" in low
+                    has_password_field = (
+                        'type="password"' in low
+                        or "type='password'" in low
+                        or 'name="password"' in low
+                        or "name='password'" in low
                     )
-                    return SecretFinding(
-                        title=f"Admin panel candidate: {url}",
-                        url=url,
-                        severity="info",
-                        category="admin-panel",
-                        description="Potential administrative interface discovered",
-                        evidence={"status": resp.status_code},
-                    )
+                    has_login_form = ("<form" in low) and ("login" in low or "sign in" in low or "auth" in low)
+                    if looks_like_html and (has_password_field or has_login_form):
+                        await self._emit_probe(
+                            path=url,
+                            url=url,
+                            status=resp.status_code,
+                            verdict="info",
+                            reasoning="Admin/login surface reachable — note for credential testing, not always a vuln.",
+                        )
+                        return SecretFinding(
+                            title=f"Admin panel candidate: {url}",
+                            url=url,
+                            severity="info",
+                            category="admin-panel",
+                            description="Potential administrative interface discovered",
+                            evidence={
+                                "attack_type": "admin_panel",
+                                "path": url,
+                                "status": resp.status_code,
+                                "content_type": ct,
+                                "confirmed": True,
+                            },
+                            confirmed=True,
+                        )
             await self._emit_probe(
                 path=url,
                 url=url,

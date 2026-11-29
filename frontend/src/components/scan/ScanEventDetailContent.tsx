@@ -9,10 +9,12 @@ import {
   getActivityDetail,
   getEventModule,
   moduleLabel,
-  verdictOf,
-  VERDICT_LABELS,
+  resolveModuleResult,
+  verdictForDisplay,
+  verdictLabelText,
   VERDICT_STYLES,
 } from "@/lib/scanActivity";
+import { ModuleResultSection } from "@/components/scan/ModuleResultSection";
 
 function DetailRow({
   label,
@@ -38,13 +40,16 @@ function DetailRow({
 
 export function ScanEventDetailContent({
   event,
+  allEvents = [],
   onEventUpdate,
 }: {
   event: ScanEvent;
+  allEvents?: ScanEvent[];
   onEventUpdate?: (ev: ScanEvent) => void;
 }) {
   const d = getActivityDetail(event);
-  const verdict = verdictOf(event);
+  const moduleOutcome = resolveModuleResult(event, allEvents.length ? allEvents : [event]);
+  const verdict = verdictForDisplay(event, allEvents);
   const mod = moduleLabel(getEventModule(event));
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -81,7 +86,7 @@ export function ScanEventDetailContent({
             VERDICT_STYLES[verdict]
           )}
         >
-          {VERDICT_LABELS[verdict]}
+          {verdictLabelText(event, allEvents)}
         </span>
         <span className="text-sm px-2.5 py-1 rounded border border-border text-muted-foreground">
           {mod}
@@ -134,6 +139,11 @@ export function ScanEventDetailContent({
 
         <DetailRow label="Шаг" large>
           <p>{d.step || event.message}</p>
+          {typeof d.attempt === "number" && typeof d.total === "number" && d.total > 0 ? (
+            <p className="text-sm text-muted-foreground mt-1">
+              Прогресс: {d.attempt} / {d.total}
+            </p>
+          ) : null}
         </DetailRow>
 
         {d.reasoning && (
@@ -184,13 +194,33 @@ export function ScanEventDetailContent({
           </DetailRow>
         )}
 
-        {d.response_summary && (
-          <DetailRow label="Ответ">
-            <pre className="text-sm font-mono bg-muted/50 p-3 rounded-lg whitespace-pre-wrap">
-              {d.response_summary}
-            </pre>
+        {(d.response_summary || (typeof d.output === "string" && d.output)) && (
+          <DetailRow label="Ответ сервера / вывод" large>
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                Ответ целевого сайта или вывод команды (nmap, login attempt) на запрос выше.
+              </p>
+              {(d.tool || d.exit_code !== undefined) && (
+                <p className="text-xs text-muted-foreground">
+                  {d.tool ? `tool: ${String(d.tool)}` : null}
+                  {d.exit_code !== undefined ? ` · exit: ${String(d.exit_code)}` : null}
+                </p>
+              )}
+              <pre className="text-sm font-mono bg-muted/50 p-4 rounded-lg whitespace-pre-wrap max-h-[min(70vh,32rem)] overflow-y-auto">
+                {d.response_summary || String(d.output)}
+              </pre>
+            </div>
           </DetailRow>
         )}
+
+        {moduleOutcome ? (
+          <ModuleResultSection
+            result={moduleOutcome.result}
+            role={moduleOutcome.role}
+            fromSibling={moduleOutcome.fromSibling}
+            moduleId={getEventModule(event)}
+          />
+        ) : null}
 
         {d.reproduction && d.reproduction.length > 0 && (
           <DetailRow label="Воспроизведение">
@@ -199,14 +229,6 @@ export function ScanEventDetailContent({
                 <li key={i}>{s}</li>
               ))}
             </ol>
-          </DetailRow>
-        )}
-
-        {d.result && Object.keys(d.result).length > 0 && (
-          <DetailRow label="Сырые данные">
-            <pre className="text-sm font-mono bg-muted/50 p-4 rounded-lg overflow-x-auto max-h-64">
-              {JSON.stringify(d.result, null, 2)}
-            </pre>
           </DetailRow>
         )}
 
@@ -233,8 +255,12 @@ const KNOWN_KEYS = new Set([
   "steps",
   "request_summary",
   "response_summary",
+  "output",
+  "tool",
+  "exit_code",
   "reproduction",
   "result",
+  "result_role",
   "phase",
   "vault_playbook",
   "ai_explanation",

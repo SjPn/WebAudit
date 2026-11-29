@@ -48,8 +48,21 @@ def _normalize_title(title: str) -> str:
     return re.sub(r"\s+", " ", title.strip().lower())
 
 
-def checklist_for_finding(finding: dict[str, Any], *, max_items: int = 12) -> dict[str, Any]:
-    """Return {sections: [{title, items}], summary}."""
+def checklist_for_finding(
+    finding: dict[str, Any],
+    *,
+    max_items: int = 12,
+    target_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return {sections, items, summary, concrete_steps}."""
+    from app.knowledge.manual_followup import (
+        concrete_followup_for_finding,
+        scanner_context_for_finding,
+        summarize_concrete_steps,
+    )
+
+    concrete_steps = concrete_followup_for_finding(finding)
+    context_note = scanner_context_for_finding(finding)
     blob = " ".join(
         [
             str(finding.get("title") or ""),
@@ -97,12 +110,21 @@ def checklist_for_finding(finding: dict[str, Any], *, max_items: int = 12) -> di
             )
 
     flat = [it for s in result_sections for it in s["items"]]
+    generic_summary = (
+        "После автоматического скана проверьте вручную (из METHODOLOGY): "
+        + "; ".join(flat[:6])
+        + ("…" if len(flat) > 6 else "")
+    )
+    concrete_summary = summarize_concrete_steps(concrete_steps, finding=finding)
+    from app.knowledge.finding_remediation import remediation_for_finding
+
+    remediation = remediation_for_finding(finding, target_context=target_context)
     return {
         "sections": result_sections[:4],
         "items": flat[:max_items],
-        "summary": (
-            "После автоматического скана проверьте вручную (из METHODOLOGY): "
-            + "; ".join(flat[:6])
-            + ("…" if len(flat) > 6 else "")
-        ),
+        "summary": concrete_summary or generic_summary,
+        "context_note": context_note,
+        "concrete_steps": concrete_steps,
+        "methodology_summary": generic_summary if concrete_summary else None,
+        "remediation": remediation,
     }

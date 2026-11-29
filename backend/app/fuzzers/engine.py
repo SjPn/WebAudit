@@ -7,6 +7,8 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from app.config import get_settings
 from app.fuzzers.baseline import compute_baseline, detect_anomalies
+from app.fuzzers.fuzz_targets import allow_synthetic_probe_params, is_static_asset_url
+from app.fuzzers.param_priority import sort_param_names
 from app.fuzzers.verifier import classify_confirmation, verify_with_control_request
 from app.logging_config import get_logger
 from app.payloads.catalog import PayloadCatalog, PayloadType
@@ -61,8 +63,12 @@ class FuzzEngine:
         forms: list[dict] | None = None,
         payload_types: list[PayloadType] | None = None,
     ) -> list[FuzzResult]:
+        start_len = len(self.results)
         types = payload_types or PayloadCatalog.all_types(self.safe_mode)
         params = parameters or {}
+
+        if is_static_asset_url(url):
+            return self.results[start_len:]
 
         if not params and forms:
             for form in forms:
@@ -74,16 +80,22 @@ class FuzzEngine:
             parsed = urlparse(url)
             qs = parse_qs(parsed.query)
             params = {k: v[0] for k, v in qs.items()}
-            if not params:
+            if not params and allow_synthetic_probe_params(url, bool(forms)):
                 params = {"q": "test", "id": "1", "search": "test"}
 
-        start_len = len(self.results)
-        param_names = list(params.keys())
+        if not params:
+            return self.results[start_len:]
+        # Prefer reflected sinks (name/q/id/…); skip security/csrf/submit noise.
+        param_names = sort_param_names(list(params.keys()))
+        if not param_names:
+            return self.results[start_len:]
         param_total = len(param_names)
         for param_index, param_name in enumerate(param_names, start=1):
             if self.stop_check():
                 break
-            await self._fuzz_parameter(url, method, param_name, params, types)
+            await self._fuzz_parameter(
+                url, method, param_name, params, types, param_index=param_index, param_total=param_total
+            )
             if self.on_progress:
                 await self.on_progress(
                     {
@@ -104,6 +116,9 @@ class FuzzEngine:
         param_name: str,
         all_params: dict[str, Any],
         payload_types: list[PayloadType],
+        *,
+        param_index: int = 0,
+        param_total: int = 0,
     ) -> None:
         baseline_params = dict(all_params)
         try:
@@ -126,25 +141,39 @@ class FuzzEngine:
 
             limit = min(self.max_payloads, fuzz_limit_for_type(ptype))
             payloads = PayloadCatalog.get_payloads(ptype, self.safe_mode, limit)
-            if self.on_progress:
-                await self.on_progress(
-                    {
-                        "url": url,
-                        "method": method,
-                        "parameter": param_name,
-                        "threat_type": ptype.value,
-                        "payloads_planned": len(payloads),
-                        "param_index": 0,
-                        "param_total": 0,
-                    }
-                )
             if not payloads:
                 continue
-            for payload in payloads:
+            for payload_index, payload in enumerate(payloads, start=1):
                 if self.stop_check():
                     break
                 test_params = dict(all_params)
                 test_params[param_name] = payload.value
+                if self.on_progress and (
+                    payload_index == 1
+                    or payload_index == len(payloads)
+                    or payload_index % 12 == 0
+                ):
+                    req_preview = (
+                        f"GET {self._build_url(url, test_params)[:400]}"
+                        if method.upper() == "GET"
+                        else f"POST {url}  body[{param_name}]={payload.value[:200]}"
+                    )
+                    await self.on_progress(
+                        {
+                            "url": url,
+                            "method": method,
+                            "parameter": param_name,
+                            "threat_type": ptype.value,
+                            "payload_index": payload_index,
+                            "payloads_total": len(payloads),
+                            "payloads_planned": len(payloads),
+                            "current_payload": payload.value[:800],
+                            "payload_description": payload.description,
+                            "param_index": param_index,
+                            "param_total": param_total,
+                            "request_preview": req_preview,
+                        }
+                    )
                 try:
                     if method.upper() == "GET":
                         resp = await self.http.get(self._build_url(url, test_params))
@@ -157,7 +186,30 @@ class FuzzEngine:
                     if not anomalies:
                         continue
 
-                    confirmed = classify_confirmation(anomalies, payload.value)
+                    if self.on_progress:
+                        await self.on_progress(
+                            {
+                                "url": url,
+                                "method": method,
+                                "parameter": param_name,
+                                "threat_type": ptype.value,
+                                "payload_index": payload_index,
+                                "payloads_total": len(payloads),
+                                "current_payload": payload.value[:800],
+                                "payload_description": payload.description,
+                                "param_index": param_index,
+                                "param_total": param_total,
+                                "request_preview": (
+                                    f"GET {self._build_url(url, test_params)[:400]}"
+                                    if method.upper() == "GET"
+                                    else f"POST {url}  body[{param_name}]={payload.value[:200]}"
+                                ),
+                                "anomaly": True,
+                                "anomaly_types": [a.get("type") for a in anomalies[:5]],
+                            }
+                        )
+
+                    confirmed = classify_confirmation(anomalies, payload.value, baseline=baseline)
                     if self.verify:
                         anomalies, confirmed = await verify_with_control_request(
                             self.http,
@@ -181,6 +233,12 @@ class FuzzEngine:
                             a.get("severity", "info"), 0
                         ),
                     )
+                    body = resp.text or ""
+                    test_url = (
+                        self._build_url(url, test_params)
+                        if method.upper() == "GET"
+                        else url
+                    )
                     result = FuzzResult(
                         url=url,
                         method=method,
@@ -193,8 +251,29 @@ class FuzzEngine:
                         evidence={
                             "status": resp.status_code,
                             "timing_ms": timing,
-                            "response_preview": resp.text[:300],
+                            "response_preview": body[:300],
+                            "content_length": len(body),
                             "confirmed": confirmed,
+                            "request_url": test_url,
+                            "baseline_diff": {
+                                "baseline": {
+                                    "status": baseline.status_code,
+                                    "timing_ms": round(baseline.timing_ms, 1),
+                                    "content_length": baseline.content_length,
+                                    "preview": baseline.body_sample[:300],
+                                },
+                                "payload_response": {
+                                    "status": resp.status_code,
+                                    "timing_ms": round(timing, 1),
+                                    "content_length": len(body),
+                                    "preview": body[:300],
+                                },
+                                "delta": {
+                                    "timing_ms": round(timing - baseline.timing_ms, 1),
+                                    "content_length": len(body) - baseline.content_length,
+                                    "status_changed": resp.status_code != baseline.status_code,
+                                },
+                            },
                         },
                     )
                     self.results.append(result)

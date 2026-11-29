@@ -7,9 +7,11 @@ from urllib.parse import urljoin
 from app.scanners.activity_detail import activity_detail
 from app.config import get_settings
 from app.scanners.http_client import ScopedHttpClient
+from app.scanners.exposed_content import merge_exposed_content, validate_exposed_response
 from app.scanners.types import ScanFinding
 
 OnPathProbe = Callable[[dict[str, Any]], Awaitable[None]]
+OnPathAttempt = Callable[[str], Awaitable[None]]
 
 settings = get_settings()
 
@@ -26,12 +28,21 @@ async def discover_paths(
     *,
     max_paths: int = 40,
     on_probe: OnPathProbe | None = None,
+    on_attempt: OnPathAttempt | None = None,
 ) -> list[ScanFinding]:
     findings: list[ScanFinding] = []
     wordlist = _load_wordlist()[:max_paths]
     hits: list[dict] = []
+    baseline_body = ""
+    try:
+        baseline_resp = await http.get(base_url)
+        baseline_body = baseline_resp.text or ""
+    except Exception:
+        pass
 
     for word in wordlist:
+        if on_attempt:
+            await on_attempt(word)
         test_url = urljoin(base_url.rstrip("/") + "/", word)
         try:
             resp = await http.get(test_url)
@@ -53,7 +64,8 @@ async def discover_paths(
                             verdict="secure",
                             reasoning="Short 403 response — path likely blocked, not exposed.",
                             response_summary=f"HTTP 403, {body_len} bytes",
-                            result={"path": word, "status": 403},
+                            result={"kind": "dir_discovery", "path": word, "status": 403},
+                            result_role="probe",
                         )
                     )
                 continue
@@ -76,7 +88,13 @@ async def discover_paths(
                         verdict=verdict,
                         reasoning=reasoning,
                         response_summary=f"HTTP {resp.status_code}, {body_len} bytes",
-                        result={"path": word, "status": resp.status_code, "length": body_len},
+                        result={
+                            "kind": "dir_discovery",
+                            "path": word,
+                            "status": resp.status_code,
+                            "length": body_len,
+                        },
+                        result_role="probe",
                     )
                 )
             hits.append(
@@ -88,19 +106,35 @@ async def discover_paths(
                 }
             )
             if is_sensitive and resp.status_code == 200:
+                confirmation = validate_exposed_response(
+                    word,
+                    resp.content,
+                    status=resp.status_code,
+                    content_type=resp.headers.get("content-type", ""),
+                    content_disposition=resp.headers.get("content-disposition", ""),
+                    baseline_body=baseline_body,
+                )
+                if not confirmation["confirmed"]:
+                    continue
                 findings.append(
                     ScanFinding(
                         title=f"Sensitive path exposed: /{word}",
                         category="path-discovery",
                         severity="high",
                         description=f"GET {test_url} returned HTTP {resp.status_code}.",
-                        evidence={
-                            "attack_type": "directory_discovery",
-                            "url": test_url,
-                            "status": resp.status_code,
-                            "confirmed": True,
-                            "proof": f"HTTP {resp.status_code}, {body_len} bytes",
-                        },
+                        evidence=merge_exposed_content(
+                            {
+                                "attack_type": "directory_discovery",
+                                "url": test_url,
+                                "path": word,
+                                "status": resp.status_code,
+                                "confirmed": True,
+                                "proof": f"HTTP {resp.status_code}, {body_len} bytes",
+                                **confirmation,
+                            },
+                            resp.text,
+                            path=word,
+                        ),
                         reproduction_steps=[f"GET {test_url}"],
                         confirmed=True,
                     )

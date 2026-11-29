@@ -3,8 +3,8 @@
 import type { ScanEvent } from "@/lib/api";
 import {
   getActivityDetail,
-  verdictOf,
-  VERDICT_LABELS,
+  verdictForDisplay,
+  verdictLabelText,
   VERDICT_STYLES,
 } from "@/lib/scanActivity";
 import { cn } from "@/lib/utils";
@@ -44,11 +44,14 @@ export function LiveFeed({ events, onSelect, selectedId, className }: Props) {
     >
       {events.map((ev) => {
         const d = getActivityDetail(ev);
-        const verdict = verdictOf(ev);
+        const verdict = verdictForDisplay(ev, events);
         const clickable = Boolean(onSelect);
-        const preview =
-          d.reasoning?.slice(0, 200) ||
+        const resp =
           d.response_summary ||
+          (typeof d.output === "string" ? d.output : "");
+        const preview =
+          resp.slice(0, 220) ||
+          d.reasoning?.slice(0, 200) ||
           d.command ||
           "";
 
@@ -76,7 +79,7 @@ export function LiveFeed({ events, onSelect, selectedId, className }: Props) {
                       VERDICT_STYLES[verdict]
                     )}
                   >
-                    {VERDICT_LABELS[verdict]}
+                    {verdictLabelText(ev, events)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">

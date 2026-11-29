@@ -2,6 +2,7 @@
 
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from app.fuzzers.fuzz_targets import is_static_asset_url
 from app.scanners.auth_helper import CSRF_FIELD_NAMES
 from app.scanners.http_client import ScopedHttpClient
 from app.scanners.types import ScanFinding
@@ -60,6 +61,8 @@ async def check_cors(http: ScopedHttpClient, endpoints: list) -> list[ScanFindin
     tested: set[str] = set()
     candidates = [ep for ep in endpoints if ep.method in ("GET", "POST", "OPTIONS")][:25]
     for ep in candidates:
+        if is_static_asset_url(ep.url):
+            continue
         if ep.url in tested:
             continue
         tested.add(ep.url)
@@ -90,6 +93,8 @@ async def check_cors(http: ScopedHttpClient, endpoints: list) -> list[ScanFindin
             )
         elif acao == EVIL_ORIGIN or acao == "*":
             sev = "high" if acac == "true" else "medium"
+            if acao == "*" and acac != "true":
+                sev = "low"
             findings.append(
                 ScanFinding(
                     title="CORS reflects or allows arbitrary origin",

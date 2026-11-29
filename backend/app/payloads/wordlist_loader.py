@@ -35,6 +35,10 @@ SSRF_EXTENDED_FILE = "ssrf_extended.txt"
 
 BRUTEFORCE_USERNAMES_FILE = "bruteforce_usernames.txt"
 BRUTEFORCE_PASSWORDS_FILE = "bruteforce_passwords.txt"
+CREDENTIAL_USERNAMES_FILE = "user.txt"
+CREDENTIAL_PASSWORDS_FILE = "passwords.txt"
+CREDENTIAL_PASSWORDS_TOP_FILE = "passwords-top500.txt"
+CREDENTIAL_USERNAMES_TOP_FILE = "users-top150.txt"
 SENSITIVE_PATHS_FILE = "sensitive_paths.txt"
 ADMIN_PATHS_FILE = "admin_paths.txt"
 COMMON_DIRS_FILE = "common_dirs.txt"
@@ -242,13 +246,17 @@ def resolve_bruteforce_paths(
     passwd = passwords_path or settings.credential_passwords_path
     root = wordlists_root()
     if not user:
-        candidate = root / BRUTEFORCE_USERNAMES_FILE
-        if candidate.is_file():
-            user = str(candidate)
+        for name in (CREDENTIAL_USERNAMES_FILE, BRUTEFORCE_USERNAMES_FILE):
+            candidate = root / name
+            if candidate.is_file():
+                user = str(candidate)
+                break
     if not passwd:
-        candidate = root / BRUTEFORCE_PASSWORDS_FILE
-        if candidate.is_file():
-            passwd = str(candidate)
+        for name in (CREDENTIAL_PASSWORDS_FILE, BRUTEFORCE_PASSWORDS_FILE):
+            candidate = root / name
+            if candidate.is_file():
+                passwd = str(candidate)
+                break
     return user, passwd
 
 
@@ -276,6 +284,10 @@ def wordlist_manifest() -> dict:
         {
             BRUTEFORCE_USERNAMES_FILE,
             BRUTEFORCE_PASSWORDS_FILE,
+            CREDENTIAL_USERNAMES_FILE,
+            CREDENTIAL_PASSWORDS_FILE,
+            CREDENTIAL_PASSWORDS_TOP_FILE,
+            CREDENTIAL_USERNAMES_TOP_FILE,
             SQLI_CORE_FILE,
             ACTIVE_SQLI_FILE,
             SSRF_EXTENDED_FILE,

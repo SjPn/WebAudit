@@ -6,6 +6,9 @@ from app.scanners.cms_probe import probe_cms
 from app.scanners.graphql_checker import check_graphql
 from app.scanners.idor_checker import check_idor
 from app.scanners.jwt_checker import check_json_mass_assignment, check_jwt_in_responses
+from app.scanners.workflow_bypass import check_workflow_bypass
+from app.scanners.malware_blacklist import check_malware_and_blacklist
+from app.scanners.cms_cve import check_cms_cve_hygiene
 from app.scanners.websocket_discovery import discover_websockets
 from app.scanners.websocket_tester import test_websocket_endpoints
 from app.scanners.policy_checks import (
@@ -90,6 +93,15 @@ async def run_security_phase(
         findings.extend(await check_subdomain_takeover_hints(http, base_url))
         if _phase_selected(config, "cms"):
             findings.extend(await probe_cms(http, base_url))
+            findings.extend(await check_cms_cve_hygiene(http, base_url))
+
+        # SMB additive: malware / blacklist heuristics (safe, remote)
+        if config.get("enable_smb_checks", True) or config.get("scan_profile") in (
+            "assurance",
+            "smb",
+            "lab",
+        ):
+            findings.extend(await check_malware_and_blacklist(http, base_url, endpoints))
 
     if _phase_selected(config, "websocket"):
         findings.extend(await discover_websockets(http, base_url, endpoints))
@@ -106,6 +118,9 @@ async def run_security_phase(
     if _phase_selected(config, "business_logic"):
         findings.extend(
             await check_business_logic(http, base_url, endpoints, safe_mode=safe_mode)
+        )
+        findings.extend(
+            await check_workflow_bypass(http, base_url, endpoints, safe_mode=safe_mode)
         )
 
     if _logic_enabled(config, "auth_bypass"):

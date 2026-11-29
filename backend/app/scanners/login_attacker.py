@@ -12,11 +12,8 @@ from app.config import get_settings
 from app.scanners.http_client import ScopedHttpClient
 from app.scanners.types import ScanFinding
 from app.scanners.username_enumerator import enumerate_usernames
-from app.scanners.wordlists import (
-    build_credential_pairs,
-    default_credential_paths,
-    load_credential_wordlists,
-)
+from app.scanners.credential_paths import resolve_credential_paths, resolve_credential_wordlist_mode
+from app.scanners.wordlists import build_credential_pairs, load_credential_wordlists
 
 settings = get_settings()
 
@@ -26,7 +23,7 @@ OnScanProgress = Callable[[str, str, dict[str, Any]], Awaitable[None]]
 async def _emit_login_progress(config: dict | None, message: str, **detail: Any) -> None:
     cb: OnScanProgress | None = (config or {}).get("on_scan_progress")
     if cb:
-        await cb("active", message, detail)
+        await cb("credential_brute", message, detail)
 
 
 LOGIN_SUCCESS_HINTS = (
@@ -243,6 +240,27 @@ async def _baseline_failed_login(
     return (resp.text or "").lower(), resp.status_code, dict(resp.headers)
 
 
+def _format_spray_request(form: dict, user: str, password: str) -> str:
+    fields = {**(form.get("extra") or {})}
+    fields[form["username_field"]] = user
+    fields[form["password_field"]] = password
+    q = "&".join(f"{k}={v}" for k, v in fields.items())
+    return f"{form['method']} {form['url']}\n{q}"
+
+
+def _format_spray_response(resp, *, fail_status: int, fail_body_len: int) -> str:
+    body = resp.text or ""
+    loc = resp.headers.get("location") or ""
+    cookies = bool(resp.headers.get("set-cookie"))
+    return (
+        f"HTTP {resp.status_code}\n"
+        f"Location: {loc or '(none)'}\n"
+        f"Set-Cookie: {cookies}\n"
+        f"Body length: {len(body)} (baseline failed login ~{fail_body_len})\n"
+        f"Body preview:\n{(body[:600] + '…') if len(body) > 600 else body}"
+    )
+
+
 async def _spray_form(
     http: ScopedHttpClient,
     form: dict,
@@ -250,17 +268,22 @@ async def _spray_form(
     *,
     safe_mode: bool,
     max_attempts: int,
+    config: dict | None = None,
 ) -> ScanFinding | None:
+    config = config or {}
     try:
         fail_body, fail_status, _ = await _baseline_failed_login(http, form)
     except Exception:
         return None
+    fail_body_len = len(fail_body)
 
     attempts_log: list[dict] = []
     success_pair: tuple[str, str] | None = None
     is_admin = bool(form.get("is_admin"))
+    total = min(max_attempts, len(creds))
+    progress_every = int(config.get("credential_progress_every") or 40)
 
-    for user, password in creds[:max_attempts]:
+    for idx, (user, password) in enumerate(creds[:max_attempts], start=1):
         data = {
             **form["extra"],
             form["username_field"]: user,
@@ -305,7 +328,38 @@ async def _spray_form(
 
         if looks_success:
             success_pair = (user, password)
+            await _emit_login_progress(
+                config,
+                f"Possible login success ({user})",
+                reasoning="Response differs from failed-login baseline.",
+                command=_format_spray_request(form, user, password),
+                response_summary=_format_spray_response(
+                    resp, fail_status=fail_status, fail_body_len=fail_body_len
+                ),
+                attempt=idx,
+                total=total,
+                form_url=form["url"],
+                username=user,
+                success_candidate=True,
+            )
             break
+
+        if idx == 1 or idx % progress_every == 0 or idx == total:
+            await _emit_login_progress(
+                config,
+                f"Login attempt {idx}/{total}",
+                reasoning="Credential spray in progress.",
+                command=_format_spray_request(form, user, password),
+                response_summary=_format_spray_response(
+                    resp, fail_status=fail_status, fail_body_len=fail_body_len
+                ),
+                attempt=idx,
+                total=total,
+                form_url=form["url"],
+                username=user,
+                password=password,
+                status_code=resp.status_code,
+            )
 
         await asyncio.sleep(1.5 if safe_mode else 0.8)
 
@@ -355,11 +409,7 @@ def _is_wordpress_site(endpoints: list, base_url: str) -> bool:
 
 
 def _resolve_wordlist_paths(config: dict | None) -> tuple[str | None, str | None]:
-    cfg = config or {}
-    user_path = cfg.get("credential_usernames_path") or settings.credential_usernames_path
-    pass_path = cfg.get("credential_passwords_path") or settings.credential_passwords_path
-    if not user_path and not pass_path:
-        user_path, pass_path = default_credential_paths()
+    user_path, pass_path, _mode = resolve_credential_paths(config)
     return user_path, pass_path
 
 
@@ -371,10 +421,14 @@ def _build_spray_credentials(
 ) -> tuple[list[tuple[str, str]], dict]:
     """Merge discovered usernames + file wordlists; cartesian login × password."""
     meta: dict = {"discovered_usernames": discovered[:30]}
+    mode = resolve_credential_wordlist_mode(config)
     user_path, pass_path = _resolve_wordlist_paths(config)
     file_users, file_passwords = load_credential_wordlists(user_path, pass_path)
+    meta["wordlist_mode"] = mode
     meta["wordlist_users"] = len(file_users)
     meta["wordlist_passwords"] = len(file_passwords)
+    meta["wordlist_users_path"] = user_path
+    meta["wordlist_passwords_path"] = pass_path
 
     merged_users: list[str] = []
     seen: set[str] = set()
@@ -385,22 +439,56 @@ def _build_spray_credentials(
         seen.add(ul)
         merged_users.append(ul)
 
-    max_users = int(
-        (config or {}).get("credential_max_usernames", settings.credential_max_usernames)
-    )
-    max_pw = int(
-        (config or {}).get(
-            "credential_max_passwords_per_user", settings.credential_max_passwords_per_user
+    cfg = config or {}
+    if mode == "top500":
+        full_wordlist = False
+        max_total = int(
+            cfg.get(
+                "credential_max_attempts",
+                settings.credential_max_attempts_top500,
+            )
         )
-    )
-    max_total = int(
-        (config or {}).get(
-            "credential_max_attempts",
-            settings.credential_max_attempts_safe
-            if safe_mode
-            else settings.credential_max_attempts_full,
+        if safe_mode:
+            max_total = min(max_total, settings.credential_max_attempts_safe)
+        max_users = int(
+            cfg.get(
+                "credential_max_usernames",
+                settings.credential_max_usernames_top500,
+            )
         )
-    )
+        n_users = max(1, min(max_users, len(merged_users) if merged_users else len(file_users) or 1))
+        max_pw = int(
+            cfg.get(
+                "credential_max_passwords_per_user",
+                min(
+                    len(file_passwords) or 500,
+                    max(1, (max_total + n_users - 1) // n_users),
+                ),
+            )
+        )
+        meta["max_attempts_cap"] = max_total
+        meta["max_usernames_cap"] = max_users
+    else:
+        full_wordlist = bool(cfg.get("credential_full_wordlist"))
+        max_users = int(cfg.get("credential_max_usernames", settings.credential_max_usernames))
+        max_pw = int(
+            cfg.get(
+                "credential_max_passwords_per_user",
+                settings.credential_max_passwords_per_user,
+            )
+        )
+        if full_wordlist and not safe_mode:
+            max_pw = 0
+        max_total = int(
+            cfg.get(
+                "credential_max_attempts",
+                settings.credential_max_attempts_safe
+                if safe_mode
+                else settings.credential_max_attempts_full,
+            )
+        )
+        if full_wordlist and not safe_mode:
+            max_total = 0
 
     users_for_spray = merged_users if merged_users else list(file_users)
     if file_passwords and users_for_spray:
@@ -468,33 +556,69 @@ async def attack_login_forms(
         await _emit_login_progress(config, "No login forms found for spray", forms=0)
         return findings
 
+    admin_forms = [f for f in forms if f.get("is_admin")]
+    regular_forms = [f for f in forms if not f.get("is_admin")]
+
+    wl_mode = spray_meta.get("wordlist_mode") or resolve_credential_wordlist_mode(config)
+    est_per_form = 0
+    if wordlist_pairs:
+        full_wl = wl_mode == "full" and bool((config or {}).get("credential_full_wordlist"))
+        if wl_mode == "top500":
+            cap = len(wordlist_pairs)
+        elif full_wl and not safe_mode:
+            cap = len(wordlist_pairs)
+        else:
+            cap = min(
+                max_attempts_per_form
+                or (
+                    settings.credential_max_attempts_full
+                    if not safe_mode
+                    else settings.credential_max_attempts_safe
+                ),
+                len(wordlist_pairs),
+            )
+        est_per_form = cap
+    est_total = est_per_form * max(len(admin_forms[:6]) + len(regular_forms[:5]), 1)
+
     await _emit_login_progress(
         config,
         f"Login spray started — {len(forms)} form(s)",
         reasoning=(
-            "POST default/wordlist credentials; compare response to failed-login baseline "
-            "(body length, redirects, logout/dashboard hints)."
+            f"Словарь: {wl_mode} ({spray_meta.get('wordlist_passwords', '?')} паролей). "
+            "Сравнение каждого ответа с baseline неудачного входа. "
+            f"Оценка попыток на проход: ~{est_total}."
+        ),
+        command=f"Forms: {', '.join(f['url'] for f in forms[:4])}{'…' if len(forms) > 4 else ''}",
+        response_summary=(
+            f"Режим словаря: {wl_mode}\n"
+            f"Файл паролей: {spray_meta.get('wordlist_passwords_path', '?')}\n"
+            f"Пар логин×пароль: {spray_meta.get('pairs_built', len(wordlist_pairs))}\n"
+            f"Пользователей в spray: {spray_meta.get('usernames_in_spray', '?')}\n"
+            "В Live — события «Login attempt N/M» с запросом и ответом HTTP."
         ),
         forms=[f["url"] for f in forms[:8]],
         wordlist_pairs=len(wordlist_pairs),
         spray_mode=spray_meta.get("spray_mode"),
+        total_attempts_est=est_total,
     )
 
     default_max = 5 if safe_mode else 12
     admin_max = 8 if safe_mode else 20
     use_wordlists = bool(wordlist_pairs)
 
-    admin_forms = [f for f in forms if f.get("is_admin")]
-    regular_forms = [f for f in forms if not f.get("is_admin")]
-
     async def spray(form: dict, *, admin: bool) -> ScanFinding | None:
         if wordlist_pairs:
             creds = wordlist_pairs
-            cap = max_attempts_per_form or (
-                settings.credential_max_attempts_safe
-                if safe_mode
-                else settings.credential_max_attempts_full
-            )
+            mode = spray_meta.get("wordlist_mode") or resolve_credential_wordlist_mode(config)
+            full_wl = mode == "full" and bool((config or {}).get("credential_full_wordlist"))
+            if mode == "top500" or (full_wl and not safe_mode):
+                cap = len(wordlist_pairs)
+            else:
+                cap = max_attempts_per_form or (
+                    settings.credential_max_attempts_safe
+                    if safe_mode
+                    else settings.credential_max_attempts_full
+                )
         else:
             creds = (
                 (SAFE_CREDENTIALS if safe_mode else ADMIN_CREDENTIALS)
@@ -502,7 +626,9 @@ async def attack_login_forms(
                 else (SAFE_CREDENTIALS if safe_mode else EXTENDED_CREDENTIALS)
             )
             cap = max_attempts_per_form or (admin_max if admin else default_max)
-        hit = await _spray_form(http, form, creds, safe_mode=safe_mode, max_attempts=cap)
+        hit = await _spray_form(
+            http, form, creds, safe_mode=safe_mode, max_attempts=cap, config=config
+        )
         if hit and use_wordlists:
             hit.evidence = {**hit.evidence, **spray_meta}
         return hit

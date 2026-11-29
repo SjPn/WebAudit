@@ -1,5 +1,63 @@
 # WEBAUDIT Troubleshooting
 
+## UI: «Нет связи с http://127.0.0.1:8000» / health ERR_CONNECTION_REFUSED
+
+**Частые причины (простые):**
+
+1. **Uvicorn завис на `--reload`** — в консоли есть `Reloading...`, но нет второго `Application startup complete`. Порт занят, HTTP не отвечает.
+2. **Несколько uvicorn на :8000** — запущены 2–3 терминала с API.
+3. **`NEXT_PUBLIC_API_URL` не совпадает с портом**, на котором реально слушает API.
+
+**Быстрое решение:**
+
+```powershell
+# из корня репозитория
+powershell -File scripts\restart-api.ps1
+```
+
+Скрипт остановит процессы `uvicorn`, поднимет API на **8000** или **8001** и подскажет строку для `frontend/.env.local`.
+
+Вручную:
+
+```powershell
+# закройте все терминалы с uvicorn, затем:
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+  Where-Object { $_.CommandLine -match 'uvicorn' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+cd backend
+.\.venv\Scripts\Activate.ps1
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Без `--reload`, если снова зависает на Reloading.
+
+Проверка: [http://127.0.0.1:8000/api/v1/health](http://127.0.0.1:8000/api/v1/health) → `{"status":"healthy",...}`.
+
+После смены порта перезапустите **frontend** (`npm run dev`) — `NEXT_PUBLIC_*` читается при старте.
+
+## Target: `CERTIFICATE_VERIFY_FAILED` / неполное покрытие
+
+По умолчанию backend проверяет TLS-сертификат цели. Если цепочка сертификатов на сайте неполная, в Live появится **Target preflight failed**, а скан завершится со статусом `error`. Это защищает от отчёта «secure», когда HTTP-запросы фактически не выполнялись.
+
+Рекомендуемое решение — исправить цепочку сертификатов на целевом сервере. Для тестирования цели, на которую у вас есть разрешение, можно временно отключить проверку в локальном `.env`:
+
+```env
+HTTP_VERIFY_TLS=false
+```
+
+После изменения перезапустите backend. Не отключайте проверку глобально без необходимости: результаты TLS-проверок при таком режиме нельзя считать доверенными.
+
+## Finding: `OOB server unavailable`
+
+Это диагностическое сообщение: внешний Interactsh/OAST-сервис недоступен, поэтому blind SSRF/XSS-проверка пропущена. Оно отображается в **Live** как `inconclusive`, не сохраняется в списке уязвимостей и не должно иметь CVSS.
+
+Проверьте `OOB_SERVERS`, доступ в интернет и повторите скан после восстановления сервиса. Отсутствие OOB-сервиса не означает наличие уязвимости.
+
+## `0 findings`, но скан выглядит пустым
+
+Сначала проверьте покрытие: `pages_visited`, `endpoints_discovered`, `forms_found`, количество проверенных путей и `endpoints_tested` в fuzz. Нулевые findings при нулевых endpoints означают «нечего было проверять», а не подтверждённую безопасность.
+
 ## Ollama / AI analysis
 
 ### Symptom: `500 Internal Server Error` for `http://localhost:11434/api/chat`

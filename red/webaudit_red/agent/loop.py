@@ -16,7 +16,13 @@ from webaudit_red.config import get_settings
 from webaudit_red.llm import chat_with_tools
 from webaudit_red.mcp.manager import MCPManager
 from webaudit_red.tools.registry import ToolRegistry
-from webaudit_red.tools.recon_wrappers import ffuf_dirs, nmap_scan, nuclei_scan
+from webaudit_red.tools.recon_wrappers import (
+    crackmapexec_smb,
+    ffuf_dirs,
+    msf_auxiliary_http,
+    nmap_scan,
+    nuclei_scan,
+)
 from webaudit_red.tools.sandbox import sandbox_exec
 from webaudit_red.tools.har_ingest import ingest_har_to_webaudit, parse_har_summary
 from webaudit_red.tools.webaudit_bridge import webaudit_quick_scan
@@ -87,6 +93,8 @@ class RedAgentLoop:
         self.tools.register("nmap_scan", "Nmap service scan in sandbox", nmap_scan)
         self.tools.register("nuclei_scan", "Nuclei templates against URL", nuclei_scan)
         self.tools.register("ffuf_dirs", "Directory fuzz with ffuf", ffuf_dirs)
+        self.tools.register("msf_auxiliary", "Metasploit HTTP auxiliary scanners", msf_auxiliary_http)
+        self.tools.register("crackmapexec_smb", "SMB enum via crackmapexec", crackmapexec_smb)
         self.tools.register("mcp_tool", "Call configured MCP server tool", _mcp)
         self.tools.register(
             "har_summary",

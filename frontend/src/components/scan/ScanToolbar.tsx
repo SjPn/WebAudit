@@ -5,9 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { SCAN_TOOLBAR_HINTS } from "@/lib/uiHints";
 import type { Scan } from "@/lib/api";
+import { useUiMode } from "@/lib/uiMode";
 
 interface Props {
   scan: Scan | null;
+  aiReachable?: boolean;
+  aiHint?: string | null;
   aiLoading: boolean;
   exportLoading: boolean;
   onPause: () => void;
@@ -19,6 +22,8 @@ interface Props {
 
 export function ScanToolbar({
   scan,
+  aiReachable = true,
+  aiHint,
   aiLoading,
   exportLoading,
   onPause,
@@ -28,38 +33,72 @@ export function ScanToolbar({
   onExportPdf,
 }: Props) {
   const status = scan?.status;
+  const { isSpecialist } = useUiMode();
 
   return (
     <div className="flex flex-wrap gap-2">
       {status === "running" && (
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onPause}>
-          <Pause className="h-3.5 w-3.5" /> Pause
-        </Button>
+        <Tooltip content={SCAN_TOOLBAR_HINTS.pause} className="w-auto">
+          <span className="inline-flex">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={onPause}>
+              <Pause className="h-3.5 w-3.5" /> Пауза
+            </Button>
+          </span>
+        </Tooltip>
       )}
       {status === "paused" && (
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onResume}>
-          <Play className="h-3.5 w-3.5" /> Resume
-        </Button>
+        <Tooltip content={SCAN_TOOLBAR_HINTS.resume} className="w-auto">
+          <span className="inline-flex">
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={onResume}>
+              <Play className="h-3.5 w-3.5" /> Продолжить
+            </Button>
+          </span>
+        </Tooltip>
       )}
-      <Button variant="destructive" size="sm" className="gap-1.5" onClick={onStop}>
-        <Square className="h-3.5 w-3.5" /> Stop
-      </Button>
-      <Tooltip content={SCAN_TOOLBAR_HINTS.ai} className="w-auto">
+      <Tooltip content={SCAN_TOOLBAR_HINTS.stop} className="w-auto">
         <span className="inline-flex">
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onAI} disabled={aiLoading}>
-            <Sparkles className="h-3.5 w-3.5" />
-            {aiLoading ? "AI running…" : "AI analysis"}
+          <Button variant="destructive" size="sm" className="gap-1.5" onClick={onStop}>
+            <Square className="h-3.5 w-3.5" /> Стоп
           </Button>
         </span>
       </Tooltip>
+      {isSpecialist ? (
+        <Tooltip
+          content={
+            aiReachable === false
+              ? `Нужен Ollama: ${aiHint ?? "проверьте GET /api/v1/ai/health"}`
+              : SCAN_TOOLBAR_HINTS.ai
+          }
+          className="w-auto"
+        >
+          <span className="inline-flex">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={onAI}
+              disabled={aiLoading}
+              title={aiReachable === false ? "Ollama недоступен" : undefined}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {aiLoading ? "AI…" : "AI-анализ"}
+            </Button>
+          </span>
+        </Tooltip>
+      ) : null}
       <Tooltip content={SCAN_TOOLBAR_HINTS.pdf} className="w-auto">
         <span className="inline-flex">
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onExportPdf} disabled={exportLoading}>
-            <FileDown className="h-3.5 w-3.5" /> PDF отчёт
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={onExportPdf}
+            disabled={exportLoading}
+          >
+            <FileDown className="h-3.5 w-3.5" /> PDF-отчёт
           </Button>
         </span>
       </Tooltip>
     </div>
   );
 }
-

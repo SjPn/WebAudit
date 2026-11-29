@@ -8,6 +8,7 @@ interface Props {
   onChange: () => void;
   title: string;
   description?: string;
+  statusNote?: string;
   compact?: boolean;
   disabled?: boolean;
 }
@@ -17,6 +18,7 @@ export function ToggleChip({
   onChange,
   title,
   description,
+  statusNote,
   compact,
   disabled,
 }: Props) {
@@ -54,6 +56,16 @@ export function ToggleChip({
         {description && !compact && (
           <span className="text-xs text-muted-foreground line-clamp-2 mt-0.5 leading-relaxed">
             {description}
+          </span>
+        )}
+        {statusNote && checked && !compact && (
+          <span
+            className={cn(
+              "text-[11px] mt-1 block font-medium",
+              statusNote.includes("Нужен") ? "text-amber-400" : "text-emerald-500/90"
+            )}
+          >
+            {statusNote}
           </span>
         )}
       </span>

@@ -10,12 +10,11 @@ from bs4 import BeautifulSoup
 
 from app.config import get_settings
 from app.logging_config import get_logger
+from app.scanners.graphql_validate import GRAPHQL_PROBE_PATHS, confirm_graphql_endpoint
 from app.scanners.http_client import ScopedHttpClient
 
 logger = get_logger(__name__)
 settings = get_settings()
-
-GRAPHQL_PATHS = ["/graphql", "/graphiql", "/api/graphql", "/v1/graphql"]
 API_PATTERNS = re.compile(r"/api/|/v\d+/|/rest/|\.json$|/swagger|/openapi", re.I)
 JS_ROUTE_PATTERNS = [
     re.compile(r'path:\s*["\']([^"\']+)["\']'),
@@ -54,6 +53,7 @@ class WebCrawler:
         max_pages: int | None = None,
         stop_check: Any = None,
         on_progress: Callable[[int, int], Awaitable[None]] | None = None,
+        extra_seeds: list[str] | None = None,
     ) -> None:
         self.http = http
         self.base_url = base_url.rstrip("/")
@@ -61,8 +61,11 @@ class WebCrawler:
         self.max_pages = max_pages or settings.max_pages_per_scan
         self.stop_check = stop_check or (lambda: False)
         self.on_progress = on_progress
+        self.extra_seeds = [s for s in (extra_seeds or []) if s]
         self.visited: set[str] = set()
         self.endpoints: list[DiscoveredEndpoint] = []
+        self.graphql_paths_probed: int = 0
+        self.graphql_paths_confirmed: int = 0
 
     def _normalize(self, url: str) -> str:
         url, _ = urldefrag(url)
@@ -78,12 +81,15 @@ class WebCrawler:
     async def crawl(self) -> CrawlResult:
         await self._parse_robots()
         await self._parse_sitemap()
+        for seed in self.extra_seeds:
+            if self.stop_check():
+                break
+            norm = self._normalize(seed)
+            if norm not in self.visited:
+                await self._crawl_page(norm, depth=0)
         await self._crawl_page(self.base_url, depth=0)
 
-        for path in GRAPHQL_PATHS:
-            url = urljoin(self.base_url, path)
-            if url not in self.visited:
-                await self._probe_endpoint(url, "POST", tags=["graphql-candidate"])
+        await self._probe_graphql_candidates()
 
         return CrawlResult(
             endpoints=self.endpoints,
@@ -125,6 +131,11 @@ class WebCrawler:
         if self.stop_check() or depth > self.max_depth or len(self.visited) >= self.max_pages:
             return
 
+        from app.scanners.session_keepalive import is_logout_url
+
+        if is_logout_url(url):
+            return
+
         normalized = self._normalize(url)
         if normalized in self.visited:
             return
@@ -158,6 +169,7 @@ class WebCrawler:
                 js_url = urljoin(normalized, script["src"])
                 if self._is_same_origin(js_url):
                     endpoint.tags.append("has-external-js")
+                    await self._crawl_page(js_url, depth + 1)
 
             for form in soup.find_all("form"):
                 action = form.get("action") or normalized
@@ -183,21 +195,25 @@ class WebCrawler:
         if self.on_progress:
             await self.on_progress(len(self.visited), len(self.endpoints))
 
-    async def _probe_endpoint(self, url: str, method: str, tags: list[str]) -> None:
-        try:
-            resp = await self.http.request(method, url, json={"query": "{__typename}"})
-            if resp.status_code < 500:
+    async def _probe_graphql_candidates(self) -> None:
+        """Probe common GraphQL paths; add endpoint only when handshake returns GraphQL JSON."""
+        for path in GRAPHQL_PROBE_PATHS:
+            url = urljoin(self.base_url, path)
+            if url in self.visited:
+                continue
+            self.graphql_paths_probed += 1
+            if await confirm_graphql_endpoint(self.http, url):
+                self.graphql_paths_confirmed += 1
                 self.endpoints.append(
                     DiscoveredEndpoint(
                         url=url,
-                        method=method,
-                        content_type=resp.headers.get("content-type"),
-                        discovered_via="probe",
-                        tags=tags,
+                        method="POST",
+                        content_type="application/json",
+                        discovered_via="graphql-probe",
+                        tags=["graphql"],
                     )
                 )
-        except Exception:
-            pass
+                logger.debug("graphql_confirmed", url=url)
 
     def _extract_forms(self, soup: BeautifulSoup, page_url: str) -> list[dict[str, Any]]:
         forms = []

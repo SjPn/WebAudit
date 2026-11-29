@@ -4,6 +4,9 @@ from dataclasses import dataclass
 
 import httpx
 
+from app.fuzzers.fuzz_targets import is_reflection_noise
+from app.fuzzers.param_priority import looks_like_xss_payload, unescaped_xss_in_body
+
 
 @dataclass
 class Baseline:
@@ -34,12 +37,20 @@ def detect_anomalies(
     anomalies: list[dict] = []
     body = response.text or ""
 
-    if payload in body:
+    if looks_like_xss_payload(payload) and unescaped_xss_in_body(payload, body):
         anomalies.append({
-            "type": "reflection",
+            "type": "xss_reflection",
             "severity": "high",
-            "detail": "Payload reflected in response body",
+            "detail": "Unescaped XSS/HTML payload reflected in response body",
         })
+    elif payload in body:
+        delta_len = len(body) - baseline.content_length
+        if not is_reflection_noise(baseline.body_sample, payload, delta_len):
+            anomalies.append({
+                "type": "reflection",
+                "severity": "high",
+                "detail": "Payload reflected in response body",
+            })
 
     if response.status_code != baseline.status_code:
         anomalies.append({
