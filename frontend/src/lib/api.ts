@@ -565,13 +565,21 @@ export const api = {
       combined: string;
       client_pack?: string | null;
     }>(`/api/v1/scans/${scanId}/report-markdown`),
-  getThreatModel: () => fetchApi<{ title: string; note_ru?: string; sections: unknown[] }>(
-    "/api/v1/scans/threat-model"
-  ),
+  getThreatModel: () =>
+    fetchApi<{
+      title: string;
+      note_ru?: string;
+      sections: { id?: string; area?: string; items?: string[] }[];
+    }>("/api/v1/scans/threat-model"),
   getScanCoverage: (scanId: string) =>
-    fetchApi<{ score: number; summary?: string; gaps?: unknown[]; checked?: unknown[] }>(
-      `/api/v1/scans/${scanId}/coverage`
-    ),
+    fetchApi<{
+      score: number;
+      summary?: string;
+      gaps?: { id?: string; message?: string; label?: string; hint?: string }[];
+      checked?: { id?: string; message?: string; label?: string }[];
+      assurance?: { stamp_ru?: string; clean_bill_of_health?: boolean };
+      client_sleep_ok?: boolean;
+    }>(`/api/v1/scans/${scanId}/coverage`),
   postScanReadiness: (body: {
     modules?: Record<string, unknown>;
     threat_types?: string[];

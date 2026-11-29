@@ -15,8 +15,8 @@ const config: Config = {
         accent: { DEFAULT: "hsl(191 35% 94%)", foreground: "hsl(191 70% 22%)" },
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        sans: ["Manrope", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Mono", "ui-monospace", "monospace"],
       },
       borderRadius: {
         lg: "0.875rem",
