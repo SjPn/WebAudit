@@ -1,8 +1,18 @@
-# Coolify → New Resource → Docker Compose → this file
-# Public FQDN on service `frontend`. Backend stays internal.
-# Set SECRET_KEY + POSTGRES_PASSWORD in Coolify Environment.
+# Coolify → Docker Compose → this file
+# Put the public domain on service `gateway` only (not frontend/backend).
 
 services:
+  gateway:
+    image: caddy:2-alpine
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -17,7 +27,6 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
       OLLAMA_RAG_MODEL: ${OLLAMA_RAG_MODEL:-qwen2.5-coder:7b}
       OLLAMA_MAX_FINDINGS: ${OLLAMA_MAX_FINDINGS:-3}
-      # Prefer a real https://your-domain — "*" is allowed (credentials off).
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       CORS_ALLOW_LOCALHOST_REGEX: "false"
       WORDLISTS_DIR: /app/data/wordlists
@@ -38,16 +47,10 @@ services:
         condition: service_started
     expose:
       - "8000"
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5).read()\" || exit 1",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 18
-      start_period: 90s
+    networks:
+      default:
+        aliases:
+          - backend
     restart: unless-stopped
 
   frontend:
@@ -61,16 +64,13 @@ services:
       NEXT_PUBLIC_API_URL: relative
       BACKEND_INTERNAL_URL: http://backend:8000
     depends_on:
-      backend:
-        condition: service_started
-    ports:
-      - "4000:4000"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000 >/dev/null || exit 1"]
-      interval: 20s
-      timeout: 5s
-      retries: 10
-      start_period: 40s
+      - backend
+    expose:
+      - "4000"
+    networks:
+      default:
+        aliases:
+          - frontend
     restart: unless-stopped
 
   db:

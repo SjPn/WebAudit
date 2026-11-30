@@ -13,17 +13,23 @@
 1. **Projects** → ваш проект → **+ New** → **Docker Compose** (не Application/Nixpacks).
 2. Source: `https://github.com/SjPn/WebAudit`, branch `main`.
 3. Compose file: **`docker-compose.coolify.yml`**.
-4. Domains: повесьте FQDN на сервис **`frontend`** (публичный UI). `backend` наружу не публикуйте — UI проксирует `/api` внутрь.
-5. Environment (обязательно):
+4. Domains: повесьте FQDN **только на `gateway`**. У `frontend` / `backend` домены пустые.
+5. Environment:
 
 ```env
 SECRET_KEY=<openssl rand -hex 32>
 POSTGRES_PASSWORD=<длинный пароль>
 AI_PROVIDER=none
-CORS_ORIGINS=["https://ВАШ_ДОМЕН"]
+CORS_ORIGINS=*
 ```
 
-6. Deploy. Health: UI открывается, `https://ВАШ_ДОМЕН/api/v1/health` → `healthy`.
+6. Deploy. Check: `https://ВАШ_ДОМЕН/api/v1/health` → `{"status":"healthy",...}`.
+
+### Если UI открывается, а «Internal Server Error» на скане
+
+1. Coolify → **Logs** → сервис **`backend`** (часто Postgres password ≠ том).
+2. Если меняли `POSTGRES_PASSWORD` после первого деплоя — удалите volume `*webaudit-pg*` и задеплойте снова.
+3. Убедитесь, что домен висит на **`gateway`**, не на `frontend`.
 
 ### Чего не делать на экране Nixpacks
 

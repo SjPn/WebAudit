@@ -24,7 +24,20 @@ async def lifespan(app: FastAPI):
     setup_logging(settings.debug)
     for d in (settings.screenshots_dir, settings.reports_dir, settings.har_dir, settings.wordlists_dir):
         Path(d).mkdir(parents=True, exist_ok=True)
-    await init_db()
+    # Retry DB init — Coolify/Postgres volume may not accept connections on first tick.
+    last_exc: Exception | None = None
+    for attempt in range(1, 16):
+        try:
+            await init_db()
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("init_db_retry", attempt=attempt, error=str(exc))
+            await asyncio.sleep(2)
+    if last_exc is not None:
+        logger.error("init_db_failed", error=str(last_exc))
+        raise last_exc
     async with async_session() as db:
         n = await reconcile_stale_scans(db)
         if n:
