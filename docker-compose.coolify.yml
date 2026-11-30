@@ -1,17 +1,16 @@
 # Coolify → Docker Compose → this file
-# Domain ONLY on service `gateway`. Do NOT publish host :80/:443 — Coolify proxy owns them.
+# Domain ONLY on `gateway`. No host :80 bind. No file volume mounts (Coolify breaks them).
 
 services:
   gateway:
-    image: caddy:2-alpine
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.gateway
     depends_on:
       - frontend
       - backend
-    # Coolify routes the FQDN to this container; only expose internally.
     expose:
       - "80"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
 
   backend:
