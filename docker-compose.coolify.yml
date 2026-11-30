@@ -1,5 +1,5 @@
 # Coolify → Docker Compose → this file
-# Put the public domain on service `gateway` only (not frontend/backend).
+# Domain ONLY on service `gateway`. Do NOT publish host :80/:443 — Coolify proxy owns them.
 
 services:
   gateway:
@@ -7,8 +7,9 @@ services:
     depends_on:
       - frontend
       - backend
-    ports:
-      - "80:80"
+    # Coolify routes the FQDN to this container; only expose internally.
+    expose:
+      - "80"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
@@ -51,6 +52,12 @@ services:
       default:
         aliases:
           - backend
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 90s
     restart: unless-stopped
 
   frontend:
@@ -64,13 +71,20 @@ services:
       NEXT_PUBLIC_API_URL: relative
       BACKEND_INTERNAL_URL: http://backend:8000
     depends_on:
-      - backend
+      backend:
+        condition: service_started
     expose:
       - "4000"
     networks:
       default:
         aliases:
           - frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000 >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
     restart: unless-stopped
 
   db:

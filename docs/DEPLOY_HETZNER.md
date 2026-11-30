@@ -13,7 +13,7 @@
 1. **Projects** → ваш проект → **+ New** → **Docker Compose** (не Application/Nixpacks).
 2. Source: `https://github.com/SjPn/WebAudit`, branch `main`.
 3. Compose file: **`docker-compose.coolify.yml`**.
-4. Domains: повесьте FQDN **только на `gateway`**. У `frontend` / `backend` домены пустые.
+4. Domains: FQDN **только на `gateway`**. У `frontend` / `backend` — пусто.
 5. Environment:
 
 ```env
@@ -25,11 +25,20 @@ CORS_ORIGINS=*
 
 6. Deploy. Check: `https://ВАШ_ДОМЕН/api/v1/health` → `{"status":"healthy",...}`.
 
-### Если UI открывается, а «Internal Server Error» на скане
+**Важно:** в compose **нет** `ports: "80:80"` — порт 80 на хосте занимает Coolify proxy. Gateway только `expose: 80`.
 
-1. Coolify → **Logs** → сервис **`backend`** (часто Postgres password ≠ том).
-2. Если меняли `POSTGRES_PASSWORD` после первого деплоя — удалите volume `*webaudit-pg*` и задеплойте снова.
-3. Убедитесь, что домен висит на **`gateway`**, не на `frontend`.
+### Локально проверено (docker compose -p wa_cfy_test)
+
+- `GET gateway/api/v1/health` → healthy  
+- `POST /scans/readiness` → 200  
+- `POST /scans/quick` → scan created  
+- UI `/` → 200  
+
+### Если снова ошибка
+
+1. Logs → **backend**. Раньше `CORS_ORIGINS=*` ронял pydantic — исправлено (`NoDecode`).
+2. Меняли `POSTGRES_PASSWORD` — удалите volume `*webaudit-pg*` и Redeploy.
+3. Домен должен быть на **gateway**.
 
 ### Чего не делать на экране Nixpacks
 

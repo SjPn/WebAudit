@@ -2,10 +2,32 @@
 
 import json
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BeforeValidator, Field
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def _parse_cors_origins(v: Any) -> list[str]:
+    """Accept *, CSV, or JSON list — without EnvSettingsSource json.loads crash."""
+    if isinstance(v, list):
+        out = [str(x).strip() for x in v if str(x).strip()]
+        return out or ["*"]
+    if v is None:
+        return ["*"]
+    raw = str(v).strip().strip("'").strip('"')
+    if not raw or raw == "*":
+        return ["*"]
+    if raw.startswith("["):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return ["*"]
+        if isinstance(parsed, list):
+            out = [str(x).strip() for x in parsed if str(x).strip()]
+            return out or ["*"]
+        return [str(parsed).strip()]
+    return [o.strip() for o in raw.split(",") if o.strip()] or ["*"]
 
 
 class Settings(BaseSettings):
@@ -116,7 +138,8 @@ class Settings(BaseSettings):
         description="When credential_brute module runs without safe_mode, use full wordlists",
     )
 
-    cors_origins: list[str] = Field(
+    # NoDecode: plain "*" must not be json.loads'd by pydantic-settings (Coolify crash).
+    cors_origins: Annotated[list[str], NoDecode, BeforeValidator(_parse_cors_origins)] = Field(
         default_factory=lambda: [
             "http://localhost:4000",
             "http://127.0.0.1:4000",
@@ -142,29 +165,6 @@ class Settings(BaseSettings):
         default=True,
         description="Only send webhooks for confirmed findings or triage_status=confirmed",
     )
-
-    @field_validator("cors_origins", mode="before")
-    @classmethod
-    def parse_cors_origins(cls, v: Any) -> list[str]:
-        if isinstance(v, list):
-            return [str(x).strip() for x in v if str(x).strip()]
-        if isinstance(v, str):
-            raw = v.strip().strip("'").strip('"')
-            if not raw:
-                return ["*"]
-            if raw.startswith("["):
-                try:
-                    parsed = json.loads(raw)
-                except json.JSONDecodeError:
-                    # Coolify / shell often mangles JSON — fall back to *
-                    return ["*"]
-                if isinstance(parsed, list):
-                    return [str(x).strip() for x in parsed if str(x).strip()] or ["*"]
-                return [str(parsed).strip()]
-            if raw == "*":
-                return ["*"]
-            return [o.strip() for o in raw.split(",") if o.strip()]
-        return ["*"]
     max_fuzz_payloads_per_param: int = 160
     max_fuzz_payloads_balanced: int = Field(
         default=40,
