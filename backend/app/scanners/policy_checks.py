@@ -25,8 +25,8 @@ async def check_clickjacking(http: ScopedHttpClient, base_url: str) -> list[Scan
             ScanFinding(
                 title="Clickjacking protection missing",
                 category="clickjacking",
-                severity="medium",
-                description="No X-Frame-Options or CSP frame-ancestors on base page.",
+                severity="low",
+                description="No X-Frame-Options or CSP frame-ancestors on base page. Hardening, not an exploit by itself.",
                 evidence={"url": base_url},
             )
         )
@@ -160,13 +160,18 @@ async def check_rate_limit_light(http: ScopedHttpClient, base_url: str) -> list[
             )
         )
     elif len(statuses) >= 8 and all(s == 200 for s in statuses):
+        # A static HTML shell answering 200 is normal. Only flag API/login-like URLs.
+        path = urlparse(base_url).path.lower()
+        interesting = any(part in path for part in ("/login", "/api", "/auth", "/signin", "/graphql"))
+        if not interesting:
+            return findings
         findings.append(
             ScanFinding(
                 title="No rate limit on burst requests",
                 category="rate-limit",
                 severity="low",
-                description="8 rapid requests to base URL all returned 200.",
-                evidence={"statuses": statuses},
+                description="8 rapid requests to an API/login URL all returned 200.",
+                evidence={"statuses": statuses, "url": base_url},
                 confirmed=False,
             )
         )

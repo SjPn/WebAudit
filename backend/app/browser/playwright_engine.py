@@ -14,6 +14,29 @@ settings = get_settings()
 # Marker used in probes — also hooked via page.add_init_script
 DOM_XSS_MARKER = "WEBAUDIT_DOM_XSS"
 
+# Real element whose attribute contains the marker. Text inside <input value="..."> does not match.
+_UNSAFE_ELEMENT_JS = """
+() => {
+  const marker = "WEBAUDIT_DOM_XSS";
+  const nodes = document.querySelectorAll("img,svg,script,iframe,math,object,embed");
+  for (const el of nodes) {
+    if (el.tagName === "SCRIPT" && (el.textContent || "").includes(marker)) {
+      return { sink: "html_element", tag: "script", attr: "text" };
+    }
+    for (const attr of el.attributes) {
+      const name = (attr.name || "").toLowerCase();
+      const val = attr.value || "";
+      if (!val.includes(marker)) continue;
+      const jsHref = name === "href" && /^\\s*javascript:/i.test(val);
+      if (name.startsWith("on") || name === "srcdoc" || jsHref) {
+        return { sink: "html_element", tag: el.tagName.toLowerCase(), attr: name };
+      }
+    }
+  }
+  return null;
+}
+"""
+
 _INIT_SINK_HOOK = f"""
 (() => {{
   window.__wa_dom_xss = window.__wa_dom_xss || [];
@@ -300,26 +323,13 @@ class PlaywrightEngine:
                         except Exception:
                             continue
                         hit = await self._collect_dom_hit(page, dialog_hits)
-                        # DVWA DOM XSS writes query into document without our hook always firing —
-                        # also accept unescaped marker in live HTML after navigation.
-                        html_now = ""
-                        try:
-                            html_now = await page.content()
-                        except Exception:
-                            pass
-                        reflected = DOM_XSS_MARKER in html_now and (
-                            "<img" in html_now.lower()
-                            or "<svg" in html_now.lower()
-                            or "onerror" in html_now.lower()
-                            or "<script" in html_now.lower()
-                        )
-                        if hit or reflected:
+                        # Parsed tag only. Marker inside an input value / React text is not XSS.
+                        element = await self._unsafe_element(page)
+                        if hit or element:
                             from app.knowledge.proof_exploit import attach_proof_fields
 
-                            poe = (
-                                f"DOM marker {DOM_XSS_MARKER} via {source_kind}"
-                                + (f" sink={(hit or {}).get('sink')}" if hit else " html_reflection")
-                            )
+                            sink_name = (hit or element or {}).get("sink", "html_element")
+                            poe = f"DOM marker {DOM_XSS_MARKER} via {source_kind} sink={sink_name}"
                             df = attach_proof_fields(
                                 {
                                     "title": f"DOM XSS via {source_kind}",
@@ -331,7 +341,7 @@ class PlaywrightEngine:
                                     "confirmed": True,
                                     "url": test_url,
                                     "source": source_kind,
-                                    "sink": (hit or {}).get("sink", "html_reflection"),
+                                    "sink": sink_name,
                                     "payload": probes[0],
                                     "attack_type": "dom_xss",
                                     "reproduction_steps": [
@@ -365,16 +375,13 @@ class PlaywrightEngine:
                             except Exception:
                                 continue
                         await page.wait_for_timeout(400)
-                        html = await page.content()
                         hit = await self._collect_dom_hit(page, dialog_hits)
-                        if hit or (
-                            DOM_XSS_MARKER in html
-                            and ("<img" in html.lower() or "<svg" in html.lower())
-                            and "onerror" in html.lower()
-                        ):
+                        element = await self._unsafe_element(page)
+                        if hit or element:
                             from app.knowledge.proof_exploit import attach_proof_fields
 
-                            poe = f"Live DOM contains {DOM_XSS_MARKER} (sink={(hit or {}).get('sink', 'dom')})"
+                            sink_name = (hit or element or {}).get("sink", "html_element")
+                            poe = f"Live DOM executed or parsed {DOM_XSS_MARKER} (sink={sink_name})"
                             findings.append(
                                 attach_proof_fields(
                                     {
@@ -387,7 +394,7 @@ class PlaywrightEngine:
                                         "confirmed": True,
                                         "url": base,
                                         "payload": probe,
-                                        "sink": (hit or {}).get("sink", "dom_reflection"),
+                                        "sink": sink_name,
                                         "attack_type": "dom_xss",
                                         "reproduction_steps": [
                                             f"Open {base}",
@@ -431,15 +438,14 @@ class PlaywrightEngine:
             return {"sink": "script_exec"}
         if dialog_hits:
             return {"sink": "dialog", "detail": dialog_hits[-1]}
-        try:
-            html = await page.content()
-            if DOM_XSS_MARKER in html and (
-                "onerror=" in html.lower() or "onload=" in html.lower() or "<script" in html.lower()
-            ):
-                return {"sink": "html_reflection"}
-        except Exception:
-            pass
         return None
+
+    async def _unsafe_element(self, page: Any) -> dict | None:
+        try:
+            hit = await page.evaluate(_UNSAFE_ELEMENT_JS)
+        except Exception:
+            return None
+        return hit or None
 
     async def deep_scan_spa(
         self,
